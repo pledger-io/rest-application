@@ -36,6 +36,9 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
                 .lookup(batchSlug)
                 .getOrThrow(() ->
                         StatusException.notFound("Batch with slug " + batchSlug + " not found."));
+        if (batchImport.getFinished() != null) {
+            throw StatusException.gone("Batch is already completed.");
+        }
 
         ImportProcess process = new ImportProcess(_ -> null, batchImport, storageService);
         Control.Try(() -> process.loadContext(importerProviders)).get();
