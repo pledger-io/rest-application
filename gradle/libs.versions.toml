@@ -44,7 +44,7 @@ test = ["test-awaitly", "test-archunit"]
 ai = ["ai-langchain-core", "ai-langchain-agentic", "ai-langchain-ollama", "ai-langchain-openai", "ai-langchain-vector", "ai-langchain-embedding"]
 
 [plugins]
-micronaut-application = { id = "io.micronaut.application", version = "5.0.2" }
+micronaut-application = { id = "io.micronaut.application", version = "5.1.0" }
 micronaut-openapi = { id = "io.micronaut.openapi", version = "5.0.2" }
 
 analysis-sonar = { id = "org.sonarqube", version = "7.6.0.18749" }
