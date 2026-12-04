@@ -45,7 +45,7 @@ ai = ["ai-langchain-core", "ai-langchain-agentic", "ai-langchain-ollama", "ai-la
 
 [plugins]
 micronaut-application = { id = "io.micronaut.application", version = "5.1.0" }
-micronaut-openapi = { id = "io.micronaut.openapi", version = "5.0.2" }
+micronaut-openapi = { id = "io.micronaut.openapi", version = "5.1.0" }
 
 analysis-sonar = { id = "org.sonarqube", version = "7.6.0.18749" }
 analysis-spotless = { id = "com.diffplug.spotless", version = "8.12.0" }
