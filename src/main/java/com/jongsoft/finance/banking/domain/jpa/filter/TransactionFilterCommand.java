@@ -105,6 +105,16 @@ public class TransactionFilterCommand extends JpaFilterBuilder<TransactionJourna
     }
 
     @Override
+    public TransactionProvider.FilterCommand counterAccountTypes(Sequence<String> types) {
+        query().whereExists(subQuery -> subQuery.from("transactions")
+                .fieldEqParentField("journal.id", "id")
+                .fieldNull("deleted")
+                .fieldEqOneOf("account.type.label", types.toJava().toArray())
+                .condition(() -> subQuery.tableAlias() + ".id <> t.id"));
+        return this;
+    }
+
+    @Override
     public TransactionProvider.FilterCommand onlyIncome(boolean onlyIncome) {
         query().condition(Expressions.fieldCondition(
                 "t", "amount", onlyIncome ? FieldEquation.GTE : FieldEquation.LTE, 0));

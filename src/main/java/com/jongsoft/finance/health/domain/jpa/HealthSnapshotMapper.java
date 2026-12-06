@@ -1,7 +1,10 @@
 package com.jongsoft.finance.health.domain.jpa;
 
+import static com.jongsoft.finance.health.domain.commands.HealthComponentComputed.ComponentType.*;
+
 import com.jongsoft.finance.health.domain.jpa.entity.HealthSnapshotJpa;
 import com.jongsoft.finance.health.domain.model.HealthComponent;
+import com.jongsoft.finance.health.domain.model.HealthScoringModelV1;
 import com.jongsoft.finance.health.domain.model.HealthSnapshot;
 import com.jongsoft.finance.health.types.UnavailableReason;
 
@@ -16,9 +19,9 @@ import java.util.Map;
 @Singleton
 public interface HealthSnapshotMapper {
 
-    double SAVINGS_WEIGHT = 0.35D;
-    double DEBT_TO_INCOME_WEIGHT = 0.35D;
-    double BUDGET_WEIGHT = 0.30D;
+    double SAVINGS_WEIGHT = HealthScoringModelV1.weight(SAVINGS);
+    double DEBT_TO_INCOME_WEIGHT = HealthScoringModelV1.weight(DEBT);
+    double BUDGET_WEIGHT = HealthScoringModelV1.weight(BUDGET);
 
     @Mapper.Mapping(to = "period", from = "yearMonth")
     @Mapper.Mapping(to = "savingsRate", from = "#{this.savingsComponent(entity)}")

@@ -3,6 +3,7 @@ package com.jongsoft.finance.health.domain.model;
 import com.jongsoft.finance.health.domain.commands.HealthComponentComputed;
 import com.jongsoft.finance.health.domain.commands.HealthSnapshotCompleted;
 import com.jongsoft.finance.health.domain.commands.HealthSnapshotCreated;
+import com.jongsoft.finance.health.domain.commands.InvalidateSnapshot;
 import com.jongsoft.finance.health.types.HealthRating;
 import com.jongsoft.finance.health.types.HealthSnapshotStatus;
 
@@ -82,7 +83,7 @@ public class HealthSnapshot {
     public void insufficientInformation() {
         status = HealthSnapshotStatus.INSUFFICIENT_DATA;
         computedAt = LocalDateTime.now();
-        healthScore = new HealthScore(0, HealthRating.AT_RISK);
+        healthScore = new HealthScore(null, null);
         HealthSnapshotCompleted.insufficientTransactions(period);
     }
 
@@ -122,6 +123,19 @@ public class HealthSnapshot {
                 value,
                 weight,
                 details);
+    }
+
+    public void invalidate() {
+        status = HealthSnapshotStatus.PROVISIONAL;
+        InvalidateSnapshot.invalidate(period);
+    }
+
+    public void markProvisional(int score, HealthRating rating) {
+        status = HealthSnapshotStatus.PROVISIONAL;
+        healthScore = new HealthScore(score, rating);
+
+        HealthSnapshotCompleted.provisionalComputation(
+                period, healthScore.rating(), healthScore.score());
     }
 
     public YearMonth getPeriod() {
