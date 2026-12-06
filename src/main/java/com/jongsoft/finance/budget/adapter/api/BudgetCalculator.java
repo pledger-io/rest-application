@@ -10,6 +10,6 @@ import java.util.Optional;
 public interface BudgetCalculator {
 
     List<ComputedExpense> computeExpenses(YearMonth yearMonth);
-    Optional<List<ComputedExpense>> compute(YearMonth month, Currency currency);
 
+    Optional<List<ComputedExpense>> compute(YearMonth month, Currency currency);
 }
