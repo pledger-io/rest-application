@@ -12,7 +12,11 @@ public final class Expressions {
 
     public static BooleanExpression fieldLike(String tableAlias, String field, String value) {
         return new FieldCondition(
-                tableAlias, generateRandomString(), field, FieldEquation.LIKE, "%" + value + "%");
+                tableAlias,
+                generateRandomString(),
+                field,
+                FieldEquation.LIKE,
+                "%" + value.toLowerCase() + "%");
     }
 
     public static BooleanExpression fieldNull(String tableAlias, String field) {
