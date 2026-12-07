@@ -1,3 +1,6 @@
+update user_account set currency = 'EUR' where id = 1;
+update user_account set currency = 'USD' where id = 2;
+
 insert into financial_health_snapshot
     (user_id, year_month_period, status, window_months, algorithm_version, currency, computed_at)
 values

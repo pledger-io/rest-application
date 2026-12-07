@@ -87,6 +87,9 @@ public interface TransactionProvider {
 
         FilterCommand currency(String currency);
 
+        /** Filters by the type of the other account in the transaction. */
+        FilterCommand counterAccountTypes(Sequence<String> types);
+
         /**
          * Indicates if the result should include only income or expenses.
          *

@@ -2,6 +2,8 @@ package com.jongsoft.finance.health.domain.jpa.entity;
 
 import com.jongsoft.finance.core.domain.jpa.entity.UserAccountJpa;
 import com.jongsoft.finance.core.value.WithId;
+import com.jongsoft.finance.health.domain.model.HealthComponent;
+import com.jongsoft.finance.health.domain.model.HealthSnapshot;
 import com.jongsoft.finance.health.types.HealthRating;
 import com.jongsoft.finance.health.types.HealthSnapshotStatus;
 
@@ -102,6 +104,48 @@ public class HealthSnapshotJpa implements WithId {
         this.computedAt = LocalDateTime.now();
 
         status = HealthSnapshotStatus.PROVISIONAL;
+    }
+
+    public static HealthSnapshotJpa of(UserAccountJpa userAccount, HealthSnapshot snapshot) {
+        var config = snapshot.getConfiguration();
+        var entity = of(
+                userAccount,
+                snapshot.getPeriod(),
+                config.windowMonths(),
+                config.algorithmVersion(),
+                snapshot.getCurrency());
+        entity.status = snapshot.getStatus();
+        entity.computedAt = snapshot.getComputedAt();
+        entity.score = snapshot.getHealthScore().score();
+        entity.rating = snapshot.getHealthScore().rating();
+
+        var savings = snapshot.getSavingsRate();
+        if (savings.available()) {
+            entity.savingsRate = BigDecimal.valueOf(savings.value());
+            entity.savingsScore = savings.score();
+            entity.income = detail(savings, "income");
+            entity.expenses = detail(savings, "expenses");
+        }
+
+        var debt = snapshot.getDebtToIncome();
+        if (debt.available()) {
+            entity.debtToIncome = BigDecimal.valueOf(debt.value());
+            entity.dtiScore = debt.score();
+            entity.income = detail(debt, "income");
+            entity.debtPayments = detail(debt, "debtPayments");
+        }
+
+        var budget = snapshot.getBudgetAdherence();
+        if (budget.available()) {
+            entity.budgetAdherence = BigDecimal.valueOf(budget.value());
+            entity.budgetScore = budget.score();
+        }
+        return entity;
+    }
+
+    private static BigDecimal detail(HealthComponent component, String name) {
+        Double value = component.details().get(name);
+        return value == null ? null : BigDecimal.valueOf(value);
     }
 
     public static HealthSnapshotJpa of(

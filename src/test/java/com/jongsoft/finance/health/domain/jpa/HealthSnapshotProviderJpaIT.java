@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 
 import com.jongsoft.finance.JpaTestSetup;
+import com.jongsoft.finance.health.domain.commands.ComputeHealth;
 import com.jongsoft.finance.health.domain.commands.HealthComponentComputed;
 import com.jongsoft.finance.health.domain.commands.HealthSnapshotCompleted;
 import com.jongsoft.finance.health.domain.commands.HealthSnapshotCreated;
@@ -13,6 +14,7 @@ import com.jongsoft.finance.health.types.HealthSnapshotStatus;
 import com.jongsoft.lang.Dates;
 
 import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 
 import org.assertj.core.data.TemporalUnitWithinOffset;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,9 @@ class HealthSnapshotProviderJpaIT extends JpaTestSetup {
 
     @Inject
     private HealthSnapshotProviderJpa provider;
+
+    @Inject
+    private EntityManager entityManager;
 
     @BeforeEach
     void setup() {
@@ -127,6 +132,46 @@ class HealthSnapshotProviderJpaIT extends JpaTestSetup {
     @Nested
     @DisplayName("Health command operations")
     class HealthCommands {
+        @Test
+        void computeHistoricalSnapshotWithNoIncome() {
+            var period = YearMonth.of(2011, 6);
+            HealthSnapshotCreated.healthSnapshotCreated(period, 12, 1, Currency.getInstance("EUR"));
+
+            ComputeHealth.computeHealth(period);
+            entityManager.clear();
+
+            var snapshot = provider.lookup(period).get();
+            assertThat(snapshot.getStatus()).isEqualTo(HealthSnapshotStatus.INSUFFICIENT_DATA);
+            assertThat(snapshot.getHealthScore().score()).isNull();
+            assertThat(snapshot.getHealthScore().rating()).isNull();
+            assertThat(snapshot.getConfiguration().algorithmVersion()).isEqualTo(1);
+        }
+
+        @Test
+        void computeHistoricalSnapshotFromTransactions() {
+            loadDataset("sql/transaction/transaction-provider.sql");
+            var period = YearMonth.of(2019, 1);
+
+            ComputeHealth.computeHealth(period);
+            entityManager.clear();
+
+            var snapshot = provider.lookup(period).get();
+            assertThat(snapshot.getStatus()).isEqualTo(HealthSnapshotStatus.COMPLETE);
+            assertThat(snapshot.getSavingsRate().score()).isEqualTo(100);
+            assertThat(snapshot.getDebtToIncome().score()).isEqualTo(86);
+            assertThat(snapshot.getBudgetAdherence().available()).isFalse();
+            assertThat(snapshot.getHealthScore().score()).isEqualTo(93);
+        }
+
+        @Test
+        void currentMonthIsNotStored() {
+            var period = YearMonth.now();
+
+            ComputeHealth.computeHealth(period);
+
+            assertThat(provider.lookup(period).isPresent()).isFalse();
+        }
+
         @Test
         @DisplayName("Create a new health snapshot")
         void createNewSnapshot() {

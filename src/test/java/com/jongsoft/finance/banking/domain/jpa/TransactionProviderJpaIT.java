@@ -111,6 +111,17 @@ class TransactionProviderJpaIT extends JpaTestSetup {
     }
 
     @Test
+    void balanceWithLiabilityCounterAccountCountsLoanPaymentsFromOwnAccounts() {
+        var filter = filterFactory
+                .create()
+                .ownAccounts()
+                .onlyIncome(false)
+                .counterAccountTypes(Collections.List("loan", "debt", "mortgage"));
+        Assertions.assertThat(transactionProvider.balance(filter).get())
+                .isEqualByComparingTo(BigDecimal.valueOf(-10));
+    }
+
+    @Test
     void similar() {
         var check = transactionProvider.similar(
                 new EntityRef(1L), new EntityRef(2L), 20.2, LocalDate.of(2019, 1, 1));
