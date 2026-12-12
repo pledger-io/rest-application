@@ -1,0 +1,30 @@
+get:
+  operationId: getFinancialHealth
+  tags: [ financial-health ]
+  summary: Fetch the financial health score for a month
+  description: >
+    Returns the authenticated user's score for the requested period. Each omitted
+    date parameter defaults to its current value. The current month's score is
+    calculated live from the preceding completed months. Future periods are rejected.
+  parameters:
+    - name: year
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 9999
+    - name: month
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 12
+  responses:
+    "200":
+      description: Financial health for the requested month
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/financial-health-response' }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }

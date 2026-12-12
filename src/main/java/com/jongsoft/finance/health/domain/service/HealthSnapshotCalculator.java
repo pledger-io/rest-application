@@ -13,11 +13,15 @@ import io.micronaut.runtime.event.annotation.EventListener;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.time.YearMonth;
 import java.util.List;
 
 @Singleton
 class HealthSnapshotCalculator {
+    private final Logger logger;
     private final HealthSnapshotProvider snapshots;
 
     private final SettingProvider settings;
@@ -31,6 +35,7 @@ class HealthSnapshotCalculator {
             CurrentUserProvider users,
             HealthTransactions transactions,
             List<HealthComponentScorer> scorers) {
+        logger = LoggerFactory.getLogger(HealthSnapshotCalculator.class);
         this.snapshots = snapshots;
         this.settings = settings;
         this.users = users;
@@ -41,8 +46,9 @@ class HealthSnapshotCalculator {
     @EventListener
     @Transactional
     void computeHealthSnapshot(ComputeHealth command) {
+        logger.info("[{}] Computing the financial health.", command.yearMonth());
         YearMonth period = command.yearMonth();
-        if (!period.isBefore(YearMonth.now())) {
+        if (period.isAfter(YearMonth.now())) {
             return;
         }
 
