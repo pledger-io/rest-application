@@ -165,7 +165,7 @@ class HealthSnapshotProviderJpaIT extends JpaTestSetup {
 
         @Test
         void currentMonthIsNotStored() {
-            var period = YearMonth.now();
+            var period = YearMonth.now().plusMonths(1);
 
             ComputeHealth.computeHealth(period);
 

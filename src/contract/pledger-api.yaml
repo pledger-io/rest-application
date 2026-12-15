@@ -18,6 +18,8 @@ tags:
     description: Operations to manipulate account information
   - name: transaction-fetcher
     description: Operations to fetch transaction information
+  - name: financial-health
+    description: Financial health scores and monthly history
 
 security:
   - bearerAuth: []
@@ -99,6 +101,10 @@ paths:
 # Spending operations
   /v2/api/detected/insight: { $ref: './paths/detected-insight.yaml' }
   /v2/api/detected/pattern: { $ref: './paths/detected-pattern.yaml' }
+
+# Financial health operations
+  /v2/api/financial-health: { $ref: './paths/financial-health.yaml' }
+  /v2/api/financial-health/history: { $ref: './paths/financial-health-history.yaml' }
 
 # Batch importer operations
   /v2/api/batch-importer: { $ref: './paths/batch-importer.yaml' }
@@ -199,6 +205,7 @@ components:
     balance-dated-response: { $ref: './components/response/balance-dated.yaml' }
     detected-insight-response: { $ref: './components/response/detected-insight.yaml' }
     detected-pattern-response: { $ref: './components/response/detected-pattern.yaml' }
+    financial-health-response: { $ref: './components/response/financial-health.yaml' }
     batch-job-response: { $ref: './components/response/batch-job.yaml' }
     batch-job-paged-response: { $ref: './components/response/batch-job-paged.yaml' }
     batch-configuration-response: { $ref: './components/response/batch-configuration.yaml' }

@@ -1,0 +1,65 @@
+type: object
+required: [ period, score, rating, status, windowMonths, algorithmVersion, currency, computedAt, components ]
+properties:
+  period:
+    description: Calendar month in YYYY-MM format
+    type: string
+    pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+    example: '2026-09'
+  score:
+    type: [ integer, 'null' ]
+    x-field-extra-annotation: '@JsonInclude(JsonInclude.Include.ALWAYS)'
+    minimum: 0
+    maximum: 100
+    description: Overall score, null when the scoring window has no income
+  rating:
+    type: [ string, 'null' ]
+    x-field-extra-annotation: '@JsonInclude(JsonInclude.Include.ALWAYS)'
+    enum: [ AT_RISK, FAIR, GOOD, EXCELLENT, null ]
+  status:
+    type: string
+    enum: [ COMPLETE, PROVISIONAL, INSUFFICIENT_DATA ]
+  windowMonths:
+    type: integer
+    description: Number of completed months in the scoring window
+  algorithmVersion:
+    type: integer
+  currency:
+    type: string
+    description: ISO 4217 currency code
+    example: EUR
+  computedAt:
+    type: string
+    format: date-time
+  components:
+    type: array
+    items:
+      type: object
+      required: [ type, available, value, score, weight, details ]
+      properties:
+        type:
+          type: string
+          enum: [ SAVINGS_RATE, DEBT_TO_INCOME, BUDGET_ADHERENCE ]
+        available:
+          type: boolean
+        unavailableReason:
+          type: string
+          enum: [ NO_INCOME, NO_BUDGET ]
+        value:
+          type: number
+          format: double
+        score:
+          type: integer
+          minimum: 0
+          maximum: 100
+        weight:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Effective share of the weighted score
+        details:
+          type: object
+          additionalProperties:
+            type: number
+            format: double

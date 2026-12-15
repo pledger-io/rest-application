@@ -807,6 +807,27 @@ public class PledgerRequests {
                 .ifValidationFails();
     }
 
+    public ValidatableResponse fetchFinancialHealth() {
+        return given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .when()
+                .get("/v2/api/financial-health")
+                .then()
+                .log()
+                .ifValidationFails();
+    }
+
+    public ValidatableResponse fetchFinancialHealthHistory(int months) {
+        return given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .queryParam("months", months)
+                .when()
+                .get("/v2/api/financial-health/history")
+                .then()
+                .log()
+                .ifValidationFails();
+    }
+
     public ValidatableResponse computeBalance(
             Range<LocalDate> range, List<Long> accountIds, List<Long> categories) {
         return given(requestSpecification)

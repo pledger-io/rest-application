@@ -156,7 +156,7 @@ class FinancialHealthCalculatorIT extends JpaTestSetup {
 
     @Test
     void currentMonthIsNotStored() {
-        var current = YearMonth.now();
+        var current = YearMonth.now().plusMonths(1);
 
         ComputeHealth.computeHealth(current);
 
