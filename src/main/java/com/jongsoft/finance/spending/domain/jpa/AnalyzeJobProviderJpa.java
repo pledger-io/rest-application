@@ -12,7 +12,7 @@ import com.jongsoft.finance.spending.domain.model.AnalyzeJob;
 import io.micronaut.runtime.event.annotation.EventListener;
 
 import jakarta.inject.Singleton;
-
+import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
 
 import java.util.Optional;
@@ -47,6 +47,7 @@ class AnalyzeJobProviderJpa implements AnalyzeJobProvider {
     }
 
     @EventListener
+    @Transactional
     public void createAnalyzeJob(CreateAnalyzeJob command) {
         log.info("Creating analyze job for month {}.", command.month());
 
@@ -59,6 +60,7 @@ class AnalyzeJobProviderJpa implements AnalyzeJobProvider {
     }
 
     @EventListener
+    @Transactional
     public void completeAnalyzeJob(CompleteAnalyzeJob command) {
         log.info("Completing analyze job for month {}.", command.month());
 
@@ -72,6 +74,7 @@ class AnalyzeJobProviderJpa implements AnalyzeJobProvider {
     }
 
     @EventListener
+    @Transactional
     public void completeAnalyzeJob(FailAnalyzeJob command) {
         log.info("Failing analyze job for month {}.", command.month());
 

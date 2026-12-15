@@ -27,9 +27,12 @@ class SpendingAnalysisScheduler {
     @Scheduled(cron = "${application.schedules.spending.planner.cron}")
     void analyzeMonthlySpendingPatterns() {
         YearMonth targetMonth = YearMonth.now().minusMonths(1);
-        log.info("Scheduling monthly spending analysis for completed month {}.", targetMonth);
         for (var user : userProvider.lookup()) {
             InternalAuthenticationEvent.authenticate(user.getUsername().email());
+            log.info(
+                    "Scheduling monthly spending analysis for completed month {} for user {}.",
+                    targetMonth,
+                    user.getUsername().email());
             AnalyzeJob.create(user.getUsername(), targetMonth);
         }
     }
