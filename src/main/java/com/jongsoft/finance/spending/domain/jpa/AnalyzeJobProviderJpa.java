@@ -13,6 +13,7 @@ import io.micronaut.runtime.event.annotation.EventListener;
 
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
+
 import org.slf4j.Logger;
 
 import java.util.Optional;
