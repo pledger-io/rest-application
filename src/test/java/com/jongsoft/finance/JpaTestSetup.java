@@ -38,7 +38,8 @@ public abstract class JpaTestSetup {
 
     @BeforeEach
     void setup() {
-        Mockito.doReturn("demo-user").when(authenticationFacade).authenticated();
+        Mockito.when(authenticationFacade.authenticated())
+            .thenReturn("demo-user");
     }
 
     protected void loadDataset(String... files) {
