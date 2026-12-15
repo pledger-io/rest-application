@@ -63,6 +63,7 @@ class HealthSnapshotProviderJpa implements HealthSnapshotProvider {
                 .from(HealthSnapshotJpa.class)
                 .fieldEq("user", entityManager.currentUser())
                 .fieldEqOneOf("yearMonth", relevantMonths.toArray())
+                .orderBy("yearMonth", true)
                 .stream()
                 .map(mapper::convertToDomain)
                 .toList();
