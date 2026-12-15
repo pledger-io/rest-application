@@ -20,6 +20,7 @@ import com.jongsoft.finance.core.adapter.api.UserProvider;
 import com.jongsoft.finance.core.domain.model.UserAccount;
 import com.jongsoft.finance.core.value.Periodicity;
 import com.jongsoft.finance.core.value.UserIdentifier;
+import com.jongsoft.finance.health.domain.commands.ComputeHealth;
 import com.jongsoft.lang.Control;
 
 import io.micronaut.context.ApplicationContext;
@@ -27,6 +28,7 @@ import io.micronaut.context.ApplicationContext;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 
 public class PledgerContext {
@@ -58,6 +60,11 @@ public class PledgerContext {
         applicationContext.getBean(UserProvider.class)
               .lookup(new UserIdentifier(user))
               .ifNotPresent(() -> UserAccount.create(user, "test123"));
+        return this;
+    }
+
+    public PledgerContext withFinancialHealth(YearMonth period) {
+        ComputeHealth.computeHealth(period);
         return this;
     }
 

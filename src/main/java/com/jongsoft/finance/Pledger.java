@@ -10,12 +10,12 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 
 @SecurityScheme(
-        name = "bearer",
+        name = "bearerAuth",
         type = SecuritySchemeType.HTTP,
         bearerFormat = "JWT",
         scheme = "bearer")
 @OpenAPIDefinition(
-        security = @SecurityRequirement(name = "bearer"),
+        security = @SecurityRequirement(name = "bearerAuth"),
         info =
                 @Info(
                         title = "Pledger.io",
