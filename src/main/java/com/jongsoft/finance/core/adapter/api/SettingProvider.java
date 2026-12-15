@@ -37,6 +37,10 @@ public interface SettingProvider {
         return getSetting("ClassificationMode", "rule", String::valueOf, SettingType.STRING);
     }
 
+    default int getFinancialHealthLag() {
+        return getSetting("HealthComputationMonthLag", 3, Integer::valueOf, SettingType.NUMBER);
+    }
+
     default <X> X getSetting(
             String setting, X defaultValue, Function<String, X> conversion, SettingType filter) {
         return lookup(setting)
