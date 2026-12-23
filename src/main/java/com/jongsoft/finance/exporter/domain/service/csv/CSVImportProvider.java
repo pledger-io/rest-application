@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -71,14 +72,13 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
                 while ((line = reader.readNext()) != null) {
                     if (line.length != csvConfiguration.columnRoles().size()) {
                         logger.warn(
-                                "Skipping line, columns found {} but expected is {}: {}",
+                                "Skipping line, columns found {} but expected is {}",
                                 line.length,
-                                csvConfiguration.columnRoles().size(),
-                                line);
+                                csvConfiguration.columnRoles().size());
                         continue;
                     }
 
-                    consumer.accept(readLine(line, csvConfiguration));
+                    consumer.accept(readLine(line, csvConfiguration, reader.getRecordsRead()));
                 }
             }
         } catch (IOException | CsvValidationException e) {
@@ -110,7 +110,7 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
         }
     }
 
-    private TransactionDTO readLine(String[] line, CSVConfiguration configuration) {
+    private TransactionDTO readLine(String[] line, CSVConfiguration configuration, long sourceRow) {
         Function<ColumnRole, String> columnLocator =
                 (role) -> Control.Try(() -> line[configuration.columnRoles().indexOf(role)])
                         .recover(_ -> null)
@@ -118,8 +118,8 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
         Function<String, LocalDate> parseDate = (date) -> date != null
                 ? LocalDate.parse(date, DateTimeFormatter.ofPattern(configuration.dateFormat()))
                 : null;
-        Function<String, Double> parseAmount =
-                (amount) -> Double.parseDouble(amount.replace(',', '.'));
+        Function<String, BigDecimal> parseAmount =
+                (amount) -> new BigDecimal(amount.replace(',', '.'));
 
         var amount = parseAmount.apply(columnLocator.apply(ColumnRole.AMOUNT));
         var type = Control.Option(columnLocator.apply(ColumnRole.CUSTOM_INDICATOR))
@@ -134,16 +134,13 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
 
                     return null;
                 })
-                .getOrSupply(() -> amount >= 0 ? TransactionType.DEBIT : TransactionType.CREDIT);
-
-        logger.trace(
-                "Reading single transaction on {}: amount={}, type={}",
-                parseDate.apply(columnLocator.apply(ColumnRole.DATE)),
-                amount,
-                type);
+                .getOrSupply(() ->
+                        amount.signum() >= 0 ? TransactionType.DEBIT : TransactionType.CREDIT);
 
         return new TransactionDTO(
                 amount,
+                columnLocator.apply(ColumnRole.ACCOUNT_IBAN),
+                sourceRow,
                 type,
                 columnLocator.apply(ColumnRole.DESCRIPTION),
                 parseDate.apply(columnLocator.apply(ColumnRole.DATE)),
