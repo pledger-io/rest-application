@@ -1,11 +1,15 @@
 package com.jongsoft.finance.exporter.adapter.api;
 
 import com.jongsoft.finance.core.domain.model.ProcessVariable;
+import com.jongsoft.finance.exporter.domain.model.BatchImport;
+import com.jongsoft.finance.exporter.domain.model.ImportSummary;
 import com.jongsoft.finance.exporter.domain.model.UserTask;
 
 import java.util.List;
 
 public interface ImportProcesEngine {
+
+    ImportSummary summarize(BatchImport batch);
 
     List<UserTask> getTasksForBatch(String batchSlug);
 

@@ -13,6 +13,8 @@ import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.domain.model.ProcessVariable;
 import com.jongsoft.finance.exporter.domain.model.AccountMapping;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
+import com.jongsoft.finance.exporter.domain.model.ImportSummary;
+import com.jongsoft.finance.exporter.domain.model.ImportSummary.Status;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
 import com.jongsoft.finance.exporter.domain.model.UserTask;
 import com.jongsoft.finance.exporter.domain.service.ImporterProvider;
@@ -26,7 +28,6 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.function.Consumer;
@@ -34,14 +35,14 @@ import java.util.function.Function;
 
 public class ImportProcess {
 
-    private final Logger log = LoggerFactory.getLogger(ImportProcess.class);
+    private static final Logger log = LoggerFactory.getLogger(ImportProcess.class);
 
     private ImportContext importContext;
 
     private final Function<String, Long> accountResolver;
     private final BatchImport batchImport;
     private final StorageService storageService;
-    private final ObjectMapper objectMapper;
+    private static final ObjectMapper objectMapper = new JsonMapper();
 
     public ImportProcess(
             Function<String, Long> accountResolver,
@@ -50,7 +51,43 @@ public class ImportProcess {
         this.accountResolver = accountResolver;
         this.batchImport = batchImport;
         this.storageService = storageService;
-        this.objectMapper = new JsonMapper();
+    }
+
+    private static ImportContext readContext(BatchImport batch, StorageService storage)
+            throws IOException {
+        String path = batch.getSlug() + "/context.json";
+        if (Files.notExists(storage.getUploadPath().resolve(path))) {
+            return null;
+        }
+        return Objects.requireNonNull(
+                objectMapper.readValue(storage.read(path).get(), ImportContext.class));
+    }
+
+    public static ImportSummary summarize(BatchImport batch, StorageService storage) {
+        boolean finished = batch.getFinished() != null;
+        try {
+            var context = readContext(batch, storage);
+            return context == null
+                    ? new ImportSummary(finished ? Status.COMPLETED : Status.SETUP, null)
+                    : context.summarize(finished);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Cannot read summary for import {}", batch.getId());
+            return new ImportSummary(finished ? Status.COMPLETED : Status.FAILED, null);
+        }
+    }
+
+    public boolean markFailed() {
+        // Never overwrite an existing context that could not be read.
+        if (importContext == null) {
+            return false;
+        }
+        importContext.setCurrentStage(ProcessingStage.FAILED);
+        importContext.userReplied();
+        return true;
+    }
+
+    public boolean isFailed() {
+        return importContext.getCurrentStage() == ProcessingStage.FAILED;
     }
 
     public boolean isWaiting() {
@@ -69,7 +106,8 @@ public class ImportProcess {
                         + batchImport.getConfig().getType()));
 
         ProcessingStage nextStage = switch (importContext.getCurrentStage()) {
-            case CONFIGURATION, MISSING_ACCOUNT, COMPLETED -> importContext.getCurrentStage();
+            case CONFIGURATION, MISSING_ACCOUNT, COMPLETED, FAILED ->
+                importContext.getCurrentStage();
             case ACCOUNT_MAPPING -> processAccountMapping(relevantProvider);
             case IMPORTING ->
                 processImporting(relevantProvider, locateCurrency, transactionCreationHandler);
@@ -77,7 +115,13 @@ public class ImportProcess {
         importContext.setCurrentStage(nextStage);
     }
 
-    public void loadContext(List<ImporterProvider<?>> importProviders) throws IOException {
+    /** Returns true when the initial setup context still needs to be saved. */
+    public boolean loadContext(List<ImporterProvider<?>> importProviders) throws IOException {
+        importContext = readContext(batchImport, storageService);
+        if (importContext != null) {
+            return false;
+        }
+        importContext = new ImportContext();
         ImporterProvider<?> relevantProvider = importProviders.stream()
                 .filter(provider -> provider.getImporterType()
                         .equals(batchImport.getConfig().getType()))
@@ -85,20 +129,10 @@ public class ImportProcess {
                 .orElseThrow(() -> new IllegalArgumentException("No importer found for format: "
                         + batchImport.getConfig().getType()));
 
-        Path jobLocation = storageService.getUploadPath().resolve(batchImport.getSlug());
-        if (Files.exists(jobLocation.resolve("context.json"))) {
-            log.debug("Loading context from {}", jobLocation);
-            byte[] contextBytes =
-                    storageService.read(batchImport.getSlug() + "/context.json").get();
-            importContext = objectMapper.readValue(contextBytes, ImportContext.class);
-        } else {
-            log.debug("No context found, starting configuration process.");
-            importContext = new ImportContext();
-            var importConfig = relevantProvider.loadConfiguration(batchImport.getConfig());
-            importContext.setConfiguration(
-                    new ProcessConfiguration(importConfig, null, false, false));
-            importContext.waitForUser();
-        }
+        var importConfig = relevantProvider.loadConfiguration(batchImport.getConfig());
+        importContext.setConfiguration(new ProcessConfiguration(importConfig, null, false, false));
+        importContext.waitForUser();
+        return true;
     }
 
     public void saveContext() throws IOException {
@@ -173,7 +207,7 @@ public class ImportProcess {
 
     private ProcessingStage processAccountMapping(ImporterProvider<?> relevantProvider) {
         Consumer<TransactionDTO> accountExtractor = transaction -> {
-            importContext.addMapping(
+            importContext.recordTransaction(
                     transaction.opposingName(), accountResolver.apply(transaction.opposingName()));
         };
 

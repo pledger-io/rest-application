@@ -5,7 +5,29 @@ required:
   - created
   - config
   - balance
+  - source
+  - status
+  - pendingDecisions
 properties:
+  source:
+    type: string
+    description: Import source, e.g. CSV
+  targetAccountId:
+    type: integer
+    format: int64
+    description: Pledger account selected during setup, when known
+  status:
+    type: string
+    enum: [ SETUP, QUEUED, IMPORTING, REVIEW, COMPLETED, FAILED ]
+    description: SETUP requires configuration and REVIEW requires decisions. QUEUED and IMPORTING need no input.
+  pendingDecisions:
+    type: integer
+    minimum: 0
+    description: Outstanding review decisions, excluding initial setup
+  affectedTransactions:
+    type: integer
+    minimum: 0
+    description: Transactions awaiting those decisions. Omitted for older reviews without row counts.
   id:
     type: integer
     format: int64

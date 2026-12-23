@@ -6,6 +6,7 @@ import com.jongsoft.finance.core.domain.model.ProcessVariable;
 import com.jongsoft.finance.exporter.adapter.api.ImportProcesEngine;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
+import com.jongsoft.finance.exporter.domain.model.ImportSummary;
 import com.jongsoft.finance.exporter.domain.model.UserTask;
 import com.jongsoft.finance.exporter.domain.service.transaction.ImportProcess;
 import com.jongsoft.lang.Control;
@@ -28,6 +29,11 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
         this.importProvider = importProvider;
         this.storageService = storageService;
         this.importerProviders = importerProviders;
+    }
+
+    @Override
+    public ImportSummary summarize(BatchImport batch) {
+        return ImportProcess.summarize(batch, storageService);
     }
 
     @Override

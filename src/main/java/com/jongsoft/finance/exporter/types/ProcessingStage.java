@@ -5,5 +5,6 @@ public enum ProcessingStage {
     ACCOUNT_MAPPING,
     IMPORTING,
     MISSING_ACCOUNT,
-    COMPLETED
+    COMPLETED,
+    FAILED
 }
