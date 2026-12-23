@@ -4,13 +4,16 @@ import com.jongsoft.finance.banking.types.TransactionType;
 
 import io.micronaut.serde.annotation.Serdeable;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
 @Serdeable
 public record TransactionDTO(
         // The amount of the transaction
-        double amount,
+        BigDecimal amount,
+        String accountIBAN,
+        long sourceRow,
         // The type of the transaction
         TransactionType type,
         // The description of the transaction

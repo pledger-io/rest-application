@@ -18,6 +18,15 @@ class ImportContext {
     private Map<String, Integer> transactionCounts = new HashMap<>();
     private ProcessingStage currentStage;
     private boolean pendingUserAction;
+    private boolean staged;
+
+    public boolean isStaged() {
+        return staged;
+    }
+
+    public void setStaged(boolean staged) {
+        this.staged = staged;
+    }
 
     public ImportContext() {
         accountMapping = new HashMap<>();

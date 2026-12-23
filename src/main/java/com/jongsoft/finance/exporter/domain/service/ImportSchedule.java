@@ -13,6 +13,7 @@ import com.jongsoft.finance.exporter.domain.service.transaction.ImportProcess;
 import com.jongsoft.lang.Control;
 
 import io.micronaut.scheduling.annotation.Scheduled;
+import io.micronaut.serde.ObjectMapper;
 
 import jakarta.inject.Singleton;
 
@@ -33,6 +34,7 @@ class ImportSchedule {
     private final List<ImporterProvider<?>> importerProviders;
 
     private final AccountProvider accountProvider;
+    private final ObjectMapper mapper;
     private final StorageService storageService;
     private final TransactionCreationHandler transactionCreationHandler;
 
@@ -42,11 +44,13 @@ class ImportSchedule {
             List<ImporterProvider<?>> importerProviders,
             AccountProvider accountProvider,
             StorageService storageService,
+            ObjectMapper mapper,
             TransactionCreationHandler transactionCreationHandler) {
         this.userProvider = userProvider;
         this.importProvider = importProvider;
         this.importerProviders = importerProviders;
         this.accountProvider = accountProvider;
+        this.mapper = mapper;
         this.storageService = storageService;
         this.transactionCreationHandler = transactionCreationHandler;
     }
@@ -83,6 +87,7 @@ class ImportSchedule {
                 log.debug("Continue import {}", batchImport.getSlug());
                 process.process(
                         importerProviders,
+                        mapper,
                         accountId -> accountProvider.lookup(accountId).get().getCurrency(),
                         transactionCreationHandler);
             }
@@ -97,6 +102,12 @@ class ImportSchedule {
         }
         if (Control.Try(process::saveContext).isFailure()) {
             log.warn("Failed to save context for import {}", batchImport.getId());
+        } else if (batchImport.getFinished() != null) {
+            try {
+                process.cleanupSnapshot();
+            } catch (RuntimeException e) {
+                log.warn("Failed to remove snapshot for import {}", batchImport.getId());
+            }
         }
     }
 }

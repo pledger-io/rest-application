@@ -26,7 +26,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
@@ -94,25 +93,53 @@ public class ImportProcess {
         return importContext.isPendingUserAction();
     }
 
-    public void process(
-            List<ImporterProvider<?>> importProviders,
-            Function<Long, String> locateCurrency,
-            TransactionCreationHandler transactionCreationHandler) {
-        ImporterProvider<?> relevantProvider = importProviders.stream()
+    private ImporterProvider<?> providerFor(List<ImporterProvider<?>> importProviders) {
+        return importProviders.stream()
                 .filter(provider -> provider.getImporterType()
                         .equals(batchImport.getConfig().getType()))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("No importer found for format: "
                         + batchImport.getConfig().getType()));
+    }
 
-        ProcessingStage nextStage = switch (importContext.getCurrentStage()) {
-            case CONFIGURATION, MISSING_ACCOUNT, COMPLETED, FAILED ->
-                importContext.getCurrentStage();
-            case ACCOUNT_MAPPING -> processAccountMapping(relevantProvider);
-            case IMPORTING ->
-                processImporting(relevantProvider, locateCurrency, transactionCreationHandler);
-        };
-        importContext.setCurrentStage(nextStage);
+    public List<TransactionDTO> preview(
+            io.micronaut.serde.ObjectMapper mapper, String opposingName, int limit)
+            throws IOException {
+        return TransactionSnapshot.read(
+                        storageService,
+                        mapper,
+                        batchImport,
+                        importContext.getConfiguration().accountId())
+                .transactions()
+                .stream()
+                .filter(row -> Objects.equals(row.opposingName(), opposingName))
+                .limit(limit)
+                .toList();
+    }
+
+    public void process(
+            List<ImporterProvider<?>> importProviders,
+            io.micronaut.serde.ObjectMapper mapper,
+            Function<Long, String> locateCurrency,
+            TransactionCreationHandler transactionCreationHandler)
+            throws IOException {
+        var relevantProvider = providerFor(importProviders);
+
+        var stage = importContext.getCurrentStage();
+        if (stage != ProcessingStage.ACCOUNT_MAPPING && stage != ProcessingStage.IMPORTING) {
+            return;
+        }
+        var snapshot = TransactionSnapshot.load(
+                storageService,
+                mapper,
+                batchImport,
+                importContext,
+                relevantProvider,
+                locateCurrency.apply(importContext.getConfiguration().accountId()));
+        importContext.setCurrentStage(
+                stage == ProcessingStage.ACCOUNT_MAPPING
+                        ? processAccountMapping(snapshot)
+                        : processImporting(snapshot, transactionCreationHandler));
     }
 
     /** Returns true when the initial setup context still needs to be saved. */
@@ -122,12 +149,7 @@ public class ImportProcess {
             return false;
         }
         importContext = new ImportContext();
-        ImporterProvider<?> relevantProvider = importProviders.stream()
-                .filter(provider -> provider.getImporterType()
-                        .equals(batchImport.getConfig().getType()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("No importer found for format: "
-                        + batchImport.getConfig().getType()));
+        var relevantProvider = providerFor(importProviders);
 
         var importConfig = relevantProvider.loadConfiguration(batchImport.getConfig());
         importContext.setConfiguration(new ProcessConfiguration(importConfig, null, false, false));
@@ -205,13 +227,13 @@ public class ImportProcess {
         }
     }
 
-    private ProcessingStage processAccountMapping(ImporterProvider<?> relevantProvider) {
+    private ProcessingStage processAccountMapping(TransactionSnapshot snapshot) {
         Consumer<TransactionDTO> accountExtractor = transaction -> {
             importContext.recordTransaction(
                     transaction.opposingName(), accountResolver.apply(transaction.opposingName()));
         };
 
-        readTransactions(accountExtractor, relevantProvider);
+        snapshot.transactions().forEach(accountExtractor);
         if (importContext.getAccountMapping().isEmpty()) {
             log.debug("No transactions found, re-starting configuration process.");
             importContext.waitForUser();
@@ -241,11 +263,7 @@ public class ImportProcess {
     }
 
     private ProcessingStage processImporting(
-            ImporterProvider<?> relevantProvider,
-            Function<Long, String> locateCurrency,
-            TransactionCreationHandler transactionCreationHandler) {
-        String currency = locateCurrency.apply(importContext.getConfiguration().accountId());
-
+            TransactionSnapshot snapshot, TransactionCreationHandler transactionCreationHandler) {
         Consumer<TransactionDTO> importJob = transaction -> {
             long accountId = importContext.locateAccount(transaction.opposingName());
 
@@ -255,10 +273,10 @@ public class ImportProcess {
                             transaction.description(),
                             transaction.type(),
                             null,
-                            currency,
+                            snapshot.currency(),
                             importContext.getConfiguration().accountId(),
                             accountId,
-                            BigDecimal.valueOf(transaction.amount())));
+                            transaction.amount()));
             LinkTransactionCommand.linkCreated(
                     transactionId, TransactionLinkType.IMPORT, batchImport.getId());
             if (importContext.getConfiguration().applyRules()) {
@@ -266,17 +284,15 @@ public class ImportProcess {
             }
         };
 
-        readTransactions(importJob, relevantProvider);
+        snapshot.transactions().forEach(importJob);
 
         batchImport.finish(new Date());
         return ProcessingStage.COMPLETED;
     }
 
-    private void readTransactions(
-            Consumer<TransactionDTO> consumer, ImporterProvider<?> relevantProvider) {
-        relevantProvider.readTransactions(
-                consumer::accept,
-                importContext.getConfiguration().importerConfiguration(),
-                batchImport);
+    public void cleanupSnapshot() {
+        if (importContext.getCurrentStage() == ProcessingStage.COMPLETED) {
+            TransactionSnapshot.cleanup(storageService, batchImport);
+        }
     }
 }
