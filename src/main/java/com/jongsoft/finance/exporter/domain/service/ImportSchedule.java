@@ -72,24 +72,31 @@ class ImportSchedule {
                         accountProvider.synonymOf(name).map(WithId::getId).getOrSupply(() -> null));
     }
 
-    private void processImport(BatchImport batchImport) {
+    void processImport(BatchImport batchImport) {
         ImportProcess process = new ImportProcess(this::lookupAccount, batchImport, storageService);
 
         try {
-            process.loadContext(importerProviders);
-            if (!process.isWaiting()) {
+            if (!process.loadContext(importerProviders)) {
+                if (process.isFailed() || process.isWaiting()) {
+                    return;
+                }
                 log.debug("Continue import {}", batchImport.getSlug());
                 process.process(
                         importerProviders,
                         accountId -> accountProvider.lookup(accountId).get().getCurrency(),
                         transactionCreationHandler);
             }
-        } catch (IOException e) {
-            log.warn("Failed to load context for import {}", batchImport.getId());
-        } finally {
-            if (Control.Try(process::saveContext).isFailure()) {
-                log.warn("Failed to save context for import {}", batchImport.getId());
+        } catch (IOException | RuntimeException e) {
+            log.warn(
+                    "Failed to process import {} ({})",
+                    batchImport.getId(),
+                    e.getClass().getSimpleName());
+            if (!process.markFailed()) {
+                return;
             }
+        }
+        if (Control.Try(process::saveContext).isFailure()) {
+            log.warn("Failed to save context for import {}", batchImport.getId());
         }
     }
 }

@@ -94,6 +94,12 @@ class ImporterTest extends RestTestSetup {
             .pollInterval(1, TimeUnit.SECONDS)
             .until(() -> requests.fetchBatchTasks(batchSlug).extract().statusCode() == 200);
 
+        requests.fetchBatchJob(batchSlug)
+            .statusCode(200)
+            .body("source", equalTo("CSV"))
+            .body("status", equalTo("SETUP"))
+            .body("pendingDecisions", equalTo(0));
+
         Map<String, Object> configuration = requests.fetchBatchTasks(batchSlug)
             .statusCode(200)
             .body("$", hasSize(1))
@@ -109,6 +115,13 @@ class ImporterTest extends RestTestSetup {
             .atMost(30, TimeUnit.SECONDS)
             .pollInterval(1, TimeUnit.SECONDS)
             .until(() -> requests.fetchBatchTasks(batchSlug).extract().statusCode() == 200);
+
+        requests.fetchBatchJob(batchSlug)
+            .statusCode(200)
+            .body("source", equalTo("CSV"))
+            .body("status", equalTo("REVIEW"))
+            .body("affectedTransactions", equalTo(1))
+            .body("pendingDecisions", equalTo(1));
 
         Map<String, Object> accountMappings = requests.fetchBatchTasks(batchSlug)
             .statusCode(200)

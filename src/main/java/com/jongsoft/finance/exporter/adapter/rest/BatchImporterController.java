@@ -140,12 +140,19 @@ class BatchImporterController implements BatchImporterApi, BatchTaskEngineApi {
     }
 
     private BatchJobResponse convertToJobResponse(BatchImport batchImport) {
+        var summary = importProcessEngine.summarize(batchImport);
+        var type = batchImport.getConfig().getType();
         var response = new BatchJobResponse(
-                batchImport.getId(),
-                batchImport.getSlug(),
-                LocalDate.ofInstant(batchImport.getCreated().toInstant(), ZoneId.of("UTC")),
-                convertToConfigResponse(batchImport.getConfig()),
-                new BatchJobResponseBalance(0D, 0D));
+                        "CSVImportProvider".equals(type) ? "CSV" : type,
+                        BatchJobResponseStatus.valueOf(summary.status().name()),
+                        summary.pendingDecisions(),
+                        batchImport.getId(),
+                        batchImport.getSlug(),
+                        LocalDate.ofInstant(batchImport.getCreated().toInstant(), ZoneId.of("UTC")),
+                        convertToConfigResponse(batchImport.getConfig()),
+                        new BatchJobResponseBalance(0D, 0D))
+                .targetAccountId(summary.targetAccountId())
+                .affectedTransactions(summary.affectedTransactions());
 
         if (batchImport.getFinished() != null) {
             response.finished(

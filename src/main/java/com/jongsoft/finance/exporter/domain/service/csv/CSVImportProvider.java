@@ -82,7 +82,7 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
                 }
             }
         } catch (IOException | CsvValidationException e) {
-            logger.warn("Failed to read CSV file: {}", importJob.getFileCode(), e);
+            throw new IllegalStateException("Failed to read CSV file", e);
         }
     }
 
