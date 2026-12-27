@@ -1,9 +1,7 @@
 package com.jongsoft.finance.exporter.domain.service;
 
 import com.jongsoft.finance.banking.adapter.api.AccountProvider;
-import com.jongsoft.finance.banking.domain.model.Account;
 import com.jongsoft.finance.banking.domain.model.TransactionCreationHandler;
-import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.adapter.api.UserProvider;
 import com.jongsoft.finance.core.domain.commands.InternalAuthenticationEvent;
 import com.jongsoft.finance.core.domain.model.UserAccount;
@@ -13,7 +11,6 @@ import com.jongsoft.finance.exporter.domain.service.transaction.ImportProcess;
 import com.jongsoft.lang.Control;
 
 import io.micronaut.scheduling.annotation.Scheduled;
-import io.micronaut.serde.ObjectMapper;
 
 import jakarta.inject.Singleton;
 
@@ -34,8 +31,7 @@ class ImportSchedule {
     private final List<ImporterProvider<?>> importerProviders;
 
     private final AccountProvider accountProvider;
-    private final ObjectMapper mapper;
-    private final StorageService storageService;
+    private final ImportCoordinator coordinator;
     private final TransactionCreationHandler transactionCreationHandler;
 
     ImportSchedule(
@@ -43,15 +39,13 @@ class ImportSchedule {
             ImportProvider importProvider,
             List<ImporterProvider<?>> importerProviders,
             AccountProvider accountProvider,
-            StorageService storageService,
-            ObjectMapper mapper,
+            ImportCoordinator coordinator,
             TransactionCreationHandler transactionCreationHandler) {
         this.userProvider = userProvider;
         this.importProvider = importProvider;
         this.importerProviders = importerProviders;
         this.accountProvider = accountProvider;
-        this.mapper = mapper;
-        this.storageService = storageService;
+        this.coordinator = coordinator;
         this.transactionCreationHandler = transactionCreationHandler;
     }
 
@@ -61,26 +55,23 @@ class ImportSchedule {
             MDC.put("correlationId", UUID.randomUUID().toString());
             InternalAuthenticationEvent.authenticate(userAccount.getUsername().email());
 
-            importProvider
+            coordinator.forCurrentOwner(() -> importProvider
                     .lookup()
                     .filter(b -> b.getFinished() == null)
-                    .forEach(this::processImport);
+                    .forEach(this::processImport));
         }
     }
 
-    private Account lookupAccount(String name) {
-        return accountProvider
-                .lookup(name)
-                .getOrSupply(() -> accountProvider.synonymOf(name).getOrSupply(() -> null));
-    }
-
     void processImport(BatchImport batchImport) {
-        ImportProcess process =
-                new ImportProcess(this::lookupAccount, batchImport, storageService, mapper);
+        ImportProcess process = coordinator.processFor(batchImport);
 
         try {
             if (!process.loadContext(importerProviders)) {
-                if (process.isFailed() || process.isWaiting()) {
+                if (process.isWaiting()) {
+                    coordinator.recheck(process, null);
+                    return;
+                }
+                if (process.isFailed()) {
                     return;
                 }
                 log.debug("Continue import {}", batchImport.getSlug());

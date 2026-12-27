@@ -25,6 +25,9 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @ReadOnly
 @Singleton
@@ -46,8 +49,6 @@ class AccountProviderJpa implements AccountProvider {
 
     @Override
     public Optional<Account> synonymOf(String synonym) {
-        log.trace("Account synonym lookup with {}.", synonym);
-
         return entityManager
                 .from(AccountSynonymJpa.class)
                 .fieldEq("synonym", synonym)
@@ -55,6 +56,26 @@ class AccountProviderJpa implements AccountProvider {
                 .fieldEq("account.archived", false)
                 .projectSingleValue(AccountJpa.class, "account")
                 .map(accountMapper::toDomain);
+    }
+
+    @Override
+    public Map<String, AccountSynonym> lookupSynonyms(List<String> names) {
+        if (names.isEmpty()) {
+            return Map.of();
+        }
+
+        return entityManager
+                .from(AccountSynonymJpa.class)
+                .joinFetch("account")
+                .fieldEqOneOf("synonym", names.toArray(String[]::new))
+                .fieldEq("account.user.username", authenticationFacade.authenticated())
+                .fieldEq("account.archived", false)
+                .stream()
+                .collect(Collectors.toMap(
+                        AccountSynonymJpa::getSynonym,
+                        entry -> new AccountSynonym(
+                                accountMapper.toDomain(entry.getAccount()),
+                                entry.getSourceIban())));
     }
 
     @Override

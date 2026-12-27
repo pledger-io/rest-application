@@ -1,6 +1,7 @@
 package com.jongsoft.finance.exporter.domain.service.transaction;
 
 import com.jongsoft.finance.StatusException;
+import com.jongsoft.finance.banking.adapter.api.AccountProvider;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.RegisterSynonymCommand;
@@ -34,24 +35,21 @@ import java.util.function.Function;
 
 public class ImportProcess {
 
-    @FunctionalInterface
-    public interface AccountResolver extends Function<String, Account> {}
-
     private static final Logger log = LoggerFactory.getLogger(ImportProcess.class);
 
     private ImportContext importContext;
 
-    private final AccountResolver accountResolver;
+    private final AccountProvider accounts;
     private final BatchImport batchImport;
     private final StorageService storageService;
     private final ObjectMapper objectMapper;
 
     public ImportProcess(
-            AccountResolver accountResolver,
+            AccountProvider accounts,
             BatchImport batchImport,
             StorageService storageService,
             ObjectMapper objectMapper) {
-        this.accountResolver = accountResolver;
+        this.accounts = accounts;
         this.batchImport = batchImport;
         this.storageService = storageService;
         this.objectMapper = objectMapper;
@@ -129,11 +127,47 @@ public class ImportProcess {
                         .toList();
     }
 
-    public void prepareMappingSubmission() throws IOException {
-        if (!importContext.isGroupedByIdentifier()
-                && importContext.isStaged()
-                && importContext.getCurrentStage() == ProcessingStage.MISSING_ACCOUNT) {
-            importContext.splitLegacyMappings(new Counterparties(readSnapshot().transactions()));
+    /// Only persisted review jobs participate. Never start a new import from a notification.
+    public boolean recheckMappings(String changedName) throws IOException {
+        if (importContext == null) {
+            importContext = readContext();
+        }
+        if (importContext == null
+                || !importContext.isStaged()
+                || importContext.getCurrentStage() != ProcessingStage.MISSING_ACCOUNT) {
+            return false;
+        }
+
+        var names = importContext.pendingSynonyms(changedName);
+        if (names.isEmpty()) {
+            return false;
+        }
+        var synonyms = accounts.lookupSynonyms(names);
+        if (synonyms.isEmpty()) {
+            return false;
+        }
+        return importContext.recheck(new Counterparties(readSnapshot().transactions()), synonyms);
+    }
+
+    private void rememberMapping(String taskId, AccountMapping mapping) throws IOException {
+        if (!importContext.canReuseSynonym(taskId) || !importContext.isStaged()) {
+            return;
+        }
+        var group = new Counterparties(readSnapshot().transactions()).group(taskId);
+        if (group == null || group.ambiguous()) {
+            throw StatusException.badRequest("Mapping task has changed.");
+        }
+        var existing = accounts.lookupSynonyms(List.of(mapping.name())).get(mapping.name());
+        if (existing != null) {
+            if (group.matches(existing)
+                    && !mapping.accountId().equals(existing.account().getId())) {
+                throw StatusException.badRequest("Mapping already resolved.");
+            }
+            return;
+        }
+        var selected = accounts.lookup(mapping.accountId()).get();
+        if (!group.conflictsWith(selected.getIban())) {
+            RegisterSynonymCommand.fromImport(mapping.accountId(), mapping.name(), group.iban());
         }
     }
 
@@ -217,6 +251,7 @@ public class ImportProcess {
         Files.move(
                 storageService.getUploadPath().resolve(fileCode),
                 storageService.getUploadPath().resolve(batchImport.getSlug() + "/context.json"),
+                StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING);
     }
 
@@ -274,7 +309,7 @@ public class ImportProcess {
         throw StatusException.notFound("No tasks available");
     }
 
-    public void completeTask(String taskId, ProcessVariable userData) {
+    public void completeTask(String taskId, ProcessVariable userData) throws IOException {
         ProcessingStage currentStage = importContext.getCurrentStage();
 
         if (currentStage == ProcessingStage.CONFIGURATION) {
@@ -297,6 +332,10 @@ public class ImportProcess {
                     throw StatusException.badRequest("Missing account id.");
                 }
 
+                if (!importContext.isGroupedByIdentifier() && importContext.isStaged()) {
+                    importContext.splitLegacyMappings(
+                            new Counterparties(readSnapshot().transactions()));
+                }
                 var relevantMapping = importContext.getAccountMapping().get(taskId);
                 var restrictedName =
                         importContext.getRestrictedNames().getOrDefault(taskId, taskId);
@@ -305,14 +344,8 @@ public class ImportProcess {
                         || !Objects.equals(restrictedName, name)) {
                     throw StatusException.badRequest("Unknown or resolved mapping task.");
                 }
-                if (!importContext.getRestrictedNames().containsKey(taskId)) {
-                    RegisterSynonymCommand.synonymRegistered(accountId, name);
-                }
-                importContext.addMapping(taskId, accountId);
-                if (!importContext.hasMissingAccounts()) {
-                    importContext.userReplied();
-                    importContext.setCurrentStage(ProcessingStage.IMPORTING);
-                }
+                rememberMapping(taskId, new AccountMapping(name, accountId));
+                importContext.resolveMapping(taskId, accountId);
             } else {
                 throw StatusException.badRequest("Missing account mapping.");
             }
@@ -320,16 +353,27 @@ public class ImportProcess {
     }
 
     private ProcessingStage processAccountMapping(TransactionSnapshot snapshot) {
-        for (var group : new Counterparties(snapshot.transactions()).groups()) {
+        var groups = new Counterparties(snapshot.transactions()).groups();
+        var synonyms = accounts.lookupSynonyms(
+                groups.stream().map(Counterparties.Group::name).distinct().toList());
+        for (var group : groups) {
             if (group.ambiguous()) {
                 importContext.recordGroup(group, null, true);
                 continue;
             }
 
-            Account candidate = accountResolver.apply(group.name());
+            var synonym = synonyms.get(group.name());
+            if (synonym != null) {
+                boolean compatible = group.matches(synonym);
+                importContext.recordGroup(
+                        group, compatible ? synonym.account().getId() : null, !compatible);
+                continue;
+            }
+
+            Account candidate = accounts.lookup(group.name()).getOrSupply(() -> null);
             if (candidate == null && importContext.getConfiguration().generateAccounts()) {
                 Account.create(null, group.name(), "EUR", "creditor");
-                candidate = accountResolver.apply(group.name());
+                candidate = accounts.lookup(group.name()).getOrSupply(() -> null);
             }
 
             boolean conflict = candidate != null && group.conflictsWith(candidate.getIban());
