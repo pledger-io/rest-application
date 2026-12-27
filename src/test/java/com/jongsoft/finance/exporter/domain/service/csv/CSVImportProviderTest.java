@@ -1,6 +1,7 @@
 package com.jongsoft.finance.exporter.domain.service.csv;
 
 import com.jongsoft.finance.JpaTestSetup;
+import com.jongsoft.finance.banking.adapter.api.AccountProvider;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.RegisterSynonymCommand;
@@ -13,6 +14,7 @@ import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
 import com.jongsoft.finance.exporter.domain.model.AccountMapping;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
+import com.jongsoft.finance.exporter.domain.model.ImportSummary;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
 import com.jongsoft.finance.exporter.domain.service.ImporterProvider;
 import com.jongsoft.finance.exporter.domain.service.TransactionConsumer;
@@ -35,12 +37,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 class CSVImportProviderTest extends JpaTestSetup {
+
+    @Inject
+    private AccountProvider accountProvider;
 
     @Inject
     private ImportConfigurationProvider configurationProvider;
@@ -182,7 +189,9 @@ class CSVImportProviderTest extends JpaTestSetup {
         var handler = Mockito.mock(TransactionCreationHandler.class);
         var candidate = Mockito.mock(Account.class);
         Mockito.when(candidate.getId()).thenReturn(2L);
-        var process = new ImportProcess(_ -> candidate, batch, storage, objectMapper);
+        var accounts = Mockito.mock(AccountProvider.class);
+        Mockito.when(accounts.lookup(Mockito.anyString())).thenReturn(Control.Option(candidate));
+        var process = new ImportProcess(accounts, batch, storage, objectMapper);
         process.loadContext(providers);
         process.saveContext();
         process.loadContext(providers);
@@ -200,7 +209,7 @@ class CSVImportProviderTest extends JpaTestSetup {
         Assertions.assertThat(snapshot).exists();
         Files.delete(root.resolve("input"));
 
-        var resumed = new ImportProcess(_ -> null, batch, storage, objectMapper);
+        var resumed = new ImportProcess(accounts, batch, storage, objectMapper);
         resumed.loadContext(providers);
         var preview = resumed.preview("Shop", 1).getFirst();
         Assertions.assertThat(preview.opposingIBAN()).isEqualTo("NL02");
@@ -275,7 +284,9 @@ class CSVImportProviderTest extends JpaTestSetup {
         var candidate = Mockito.mock(Account.class);
         Mockito.when(candidate.getId()).thenReturn(2L);
         Mockito.when(candidate.getIban()).thenReturn("NL01BANK1234567890");
-        var process = new ImportProcess(_ -> candidate, batch, storage, objectMapper);
+        var accounts = Mockito.mock(AccountProvider.class);
+        Mockito.when(accounts.lookup(Mockito.anyString())).thenReturn(Control.Option(candidate));
+        var process = new ImportProcess(accounts, batch, storage, objectMapper);
         process.loadContext(providers);
         process.completeTask(
                 "configuration",
@@ -284,7 +295,7 @@ class CSVImportProviderTest extends JpaTestSetup {
         var handler = Mockito.mock(TransactionCreationHandler.class);
         process.process(providers, _ -> "EUR", handler);
         process.saveContext();
-        var resumed = new ImportProcess(_ -> null, batch, storage, objectMapper);
+        var resumed = new ImportProcess(accounts, batch, storage, objectMapper);
         resumed.loadContext(providers);
         var tasks = resumed.computeUserTasks(_ -> "Checking");
         Assertions.assertThat(tasks).hasSize(4);
@@ -310,6 +321,96 @@ class CSVImportProviderTest extends JpaTestSetup {
                 .extracting(CreateTransactionCommand::toAccount)
                 .containsExactly(10L, 10L, 10L, 10L, 10L, 11L, 12L, 13L);
         Mockito.verify(storage).read("input");
+    }
+
+    @Test
+    void recoverBankReviewFromCommittedSynonyms(@TempDir Path root) throws IOException {
+        var fixture = setupBatch(root);
+        var batch = fixture.batch();
+        var storage = fixture.storage();
+        loadDataset("sql/account/account-listener.sql");
+        var bank = Mockito.mock(ImporterProvider.class);
+        Mockito.when(batch.getConfig().getType()).thenReturn("Bank");
+        Mockito.when(bank.getImporterType()).thenReturn("Bank");
+        Mockito.doAnswer(call -> {
+                    TransactionConsumer consumer = call.getArgument(0);
+                    consumer.accept(bankRow(1, "Shop", "NL01BANK1234567890"));
+                    consumer.accept(bankRow(2, "Cafe", "NL02BANK1111111111"));
+                    return null;
+                })
+                .when(bank)
+                .readTransactions(Mockito.any(), Mockito.any(), Mockito.eq(batch));
+        List<ImporterProvider<?>> providers = List.of(bank);
+        var process = new ImportProcess(accountProvider, batch, storage, objectMapper);
+        process.loadContext(providers);
+        process.completeTask(
+                "configuration",
+                new ProcessConfiguration(createCSVConfiguration(), 1L, false, false));
+        process.saveContext();
+        var handler = Mockito.mock(TransactionCreationHandler.class);
+        process.process(providers, _ -> "EUR", handler);
+        process.saveContext();
+
+        // A CSV decision commits, but the bank job misses the notification.
+        var csv = setupBatch(Files.createDirectory(root.resolve("csv")));
+        Files.writeString(
+                root.resolve("csv/input"),
+                "header\n"
+                        + "20160531,Shop,NL01,NL01BANK1234567890,GT,Bij,5,_,Coffee\n"
+                        + "20160531,Cafe,NL01,NL03BANK2222222222,GT,Bij,6,_,Tea\n");
+        List<ImporterProvider<?>> csvProviders =
+                List.of(new CSVImportProvider(csv.storage(), objectMapper));
+        var upload = new ImportProcess(accountProvider, csv.batch(), csv.storage(), objectMapper);
+        upload.loadContext(csvProviders);
+        upload.completeTask(
+                "configuration",
+                new ProcessConfiguration(createCSVConfiguration(), 1L, false, false));
+        upload.saveContext();
+        upload.process(csvProviders, _ -> "EUR", handler);
+        upload.completeTask("Shop", new AccountMapping("Shop", 3L));
+        upload.completeTask("Cafe", new AccountMapping("Cafe", 3L));
+        upload.saveContext();
+
+        var restarted = new ImportProcess(accountProvider, batch, storage, objectMapper);
+        Assertions.assertThat(restarted.recheckMappings("Unrelated")).isFalse();
+        Assertions.assertThat(restarted.recheckMappings(null)).isTrue();
+        restarted.saveContext();
+        Assertions.assertThat(restarted.summarize())
+                .isEqualTo(new ImportSummary(ImportSummary.Status.REVIEW, 1L, 1, 1));
+        Assertions.assertThat(restarted.recheckMappings(null)).isFalse();
+        Mockito.verifyNoInteractions(handler);
+
+        restarted.completeTask("Cafe", new AccountMapping("Cafe", 2L));
+        var saved = accountProvider.lookupSynonyms(List.of("Cafe")).get("Cafe");
+        Assertions.assertThat(saved.account().getId()).isEqualTo(3L);
+        Assertions.assertThat(saved.sourceIban()).isEqualTo("NL03BANK2222222222");
+        restarted.saveContext();
+        Assertions.assertThat(restarted.summarize().status())
+                .isEqualTo(ImportSummary.Status.IMPORTING);
+        Assertions.assertThat(restarted.recheckMappings(null)).isFalse();
+        try (var links = Mockito.mockStatic(LinkTransactionCommand.class)) {
+            restarted.process(providers, _ -> "EUR", handler);
+            restarted.process(providers, _ -> "EUR", handler);
+        }
+        Mockito.verify(handler, Mockito.times(2)).handleCreatedEvent(Mockito.any());
+        Mockito.verify(bank).readTransactions(Mockito.any(), Mockito.any(), Mockito.eq(batch));
+    }
+
+    private TransactionDTO bankRow(long row, String name, String iban) {
+        return new TransactionDTO(
+                BigDecimal.ONE,
+                null,
+                row,
+                TransactionType.DEBIT,
+                "Example",
+                LocalDate.of(2026, 12, 1),
+                null,
+                null,
+                iban,
+                name,
+                null,
+                null,
+                List.of());
     }
 
     @Test

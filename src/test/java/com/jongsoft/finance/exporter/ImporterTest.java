@@ -1,6 +1,7 @@
 package com.jongsoft.finance.exporter;
 
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
 import com.jongsoft.finance.RestTestSetup;
@@ -14,6 +15,8 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 @DisplayName("Regression - Profile import")
@@ -179,6 +182,69 @@ class ImporterTest extends RestTestSetup {
             .body("content[0].dates.transaction", equalTo("2016-05-31"))
             .body("content[0].destination.name", equalTo("Janssen PA"))
             .body("content[0].amount", equalTo(14.19F));
+    }
+
+    @Test
+    @DisplayName("A single committed answer resumes both waiting jobs")
+    void concurrentMappings(PledgerContext context, PledgerRequests requests) throws Exception {
+        String owner = "shared-import-review@account.local";
+        context.withUser(owner)
+            .withBankAccount("Checking", "EUR", "default")
+            .withBankAccount("First", "EUR", "debtor")
+            .withBankAccount("Second", "EUR", "debtor");
+        requests.authenticate(owner);
+        long target = requests.searchBankAccounts(0, 1, List.of("default"), "Checking")
+            .extract().jsonPath().getLong("content[0].id");
+        String config = requests.createAttachment("/exporter/configuration/valid-config.json")
+            .statusCode(201).extract().jsonPath().getString("fileCode");
+        requests.createBatchConfig("shared", "CSVImportProvider", config).statusCode(201);
+
+        String first = waitingImport(requests, target);
+        String second = waitingImport(requests, target);
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = executor.submit(() -> answer(requests, first, "First", barrier));
+            var b = executor.submit(() -> answer(requests, second, "Second", barrier));
+            var responses = List.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS));
+            assertThat(responses, containsInAnyOrder(204, 400));
+            String winner = responses.getFirst() == 204 ? "First" : "Second";
+            await().atMost(30, TimeUnit.SECONDS).untilAsserted(() -> {
+                requests.fetchBatchJob(first).body("status", equalTo("COMPLETED"));
+                requests.fetchBatchJob(second).body("status", equalTo("COMPLETED"));
+            });
+            requests.searchTransactionsForAccounts(0, 10, LocalDate.parse("2016-01-01"),
+                    LocalDate.parse("2016-12-31"), List.of(target))
+                .statusCode(200)
+                .body("content", hasSize(2))
+                .body("content.destination.name", contains(winner, winner));
+        }
+    }
+
+    private String waitingImport(PledgerRequests requests, long target) {
+        String file = requests.createAttachment("/exporter/csv-files/single-deposit.csv")
+            .statusCode(201).extract().jsonPath().getString("fileCode");
+        String slug = requests.createBatchJob("shared", file)
+            .statusCode(201).extract().jsonPath().getString("slug");
+        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() ->
+            requests.fetchBatchTasks(slug).statusCode(200));
+        Map<String, Object> config = requests.fetchBatchTasks(slug)
+            .extract().jsonPath().getMap("[0].variables");
+        config.put("accountId", target);
+        requests.completeBatchTask(slug, "configuration", config).statusCode(204);
+        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() ->
+            requests.fetchBatchJob(slug).body("status", equalTo("REVIEW")));
+        return slug;
+    }
+
+    private int answer(PledgerRequests requests, String slug, String account, CyclicBarrier barrier)
+            throws Exception {
+        long id = requests.searchBankAccounts(0, 1, List.of("debtor"), account)
+            .extract().jsonPath().getLong("content[0].id");
+        Map<String, Object> mapping = requests.fetchBatchTasks(slug)
+            .statusCode(200).extract().jsonPath().getMap("[0].variables");
+        mapping.put("accountId", id);
+        barrier.await(10, TimeUnit.SECONDS);
+        return requests.completeBatchTask(slug, "Janssen PA", mapping).extract().statusCode();
     }
 
     @Test

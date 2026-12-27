@@ -44,6 +44,7 @@ class RegisterSynonymHandler {
                 .from(AccountJpa.class)
                 .joinFetch("currency")
                 .joinFetch("user")
+                .fieldEq("user.username", authenticationFacade.authenticated())
                 .fieldEq("id", command.accountId())
                 .singleResult()
                 .get();
@@ -52,10 +53,11 @@ class RegisterSynonymHandler {
             entityManager
                     .update(AccountSynonymJpa.class)
                     .set("account", account)
+                    .set("sourceIban", command.sourceIban())
                     .fieldEq("id", existingId.get())
                     .execute();
         } else {
-            var entity = new AccountSynonymJpa(command.synonym(), account);
+            var entity = new AccountSynonymJpa(command.synonym(), account, command.sourceIban());
             entityManager.persist(entity);
         }
     }

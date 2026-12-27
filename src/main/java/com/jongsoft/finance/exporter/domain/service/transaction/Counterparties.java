@@ -1,5 +1,6 @@
 package com.jongsoft.finance.exporter.domain.service.transaction;
 
+import com.jongsoft.finance.banking.domain.model.AccountSynonym;
 import com.jongsoft.finance.exporter.domain.service.TransactionDTO;
 
 import java.util.*;
@@ -14,6 +15,12 @@ final class Counterparties {
 
     record Group(
             String id, String name, String iban, boolean ambiguous, List<TransactionDTO> rows) {
+        boolean matches(AccountSynonym synonym) {
+            return !ambiguous
+                    && !conflictsWith(synonym.sourceIban())
+                    && !conflictsWith(synonym.account().getIban());
+        }
+
         boolean conflictsWith(String candidate) {
             String saved = normalize(candidate);
             return !iban.isEmpty() && !saved.isEmpty() && !iban.equals(saved);
@@ -53,6 +60,13 @@ final class Counterparties {
             }
             group.rows().add(row);
         }
+    }
+
+    Group group(String id) {
+        return groups.values().stream()
+                .filter(group -> group.id().equals(id))
+                .findFirst()
+                .orElse(null);
     }
 
     Collection<Group> groups() {

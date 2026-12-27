@@ -15,10 +15,14 @@ public class AccountSynonymJpa implements WithId {
 
     private String synonym;
 
+    @Column(name = "source_iban")
+    private String sourceIban;
+
     @ManyToOne
     private AccountJpa account;
 
-    public AccountSynonymJpa(String synonym, AccountJpa account) {
+    public AccountSynonymJpa(String synonym, AccountJpa account, String sourceIban) {
+        this.sourceIban = sourceIban;
         this.synonym = synonym;
         this.account = account;
     }
@@ -32,6 +36,10 @@ public class AccountSynonymJpa implements WithId {
 
     public String getSynonym() {
         return synonym;
+    }
+
+    public String getSourceIban() {
+        return sourceIban;
     }
 
     public AccountJpa getAccount() {

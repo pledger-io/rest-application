@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @DisplayName("Database - Accounts")
 class AccountProviderJpaIT extends JpaTestSetup {
@@ -52,6 +53,17 @@ class AccountProviderJpaIT extends JpaTestSetup {
     void ofSynonym_notMyAccount() {
         Assertions.assertThat(accountProvider.synonymOf("Account Junk").isPresent())
                 .isFalse();
+    }
+
+    @Test
+    @DisplayName("Lookup only requested synonyms of the authenticated owner")
+    void lookupSynonyms() {
+        var matches =
+                accountProvider.lookupSynonyms(List.of("Account trial", "Account Junk", "Missing"));
+        Assertions.assertThat(matches).containsOnlyKeys("Account trial");
+        Assertions.assertThat(matches.get("Account trial").account().getName())
+                .isEqualTo("Account One");
+        Assertions.assertThat(matches.get("Account trial").sourceIban()).isNull();
     }
 
     @Test

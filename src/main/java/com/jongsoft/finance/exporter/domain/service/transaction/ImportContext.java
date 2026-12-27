@@ -1,5 +1,6 @@
 package com.jongsoft.finance.exporter.domain.service.transaction;
 
+import com.jongsoft.finance.banking.domain.model.AccountSynonym;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary.Status;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
@@ -8,6 +9,7 @@ import com.jongsoft.finance.exporter.types.ProcessingStage;
 import io.micronaut.serde.annotation.Serdeable;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -147,7 +149,42 @@ class ImportContext {
         this.pendingUserAction = pendingUserAction;
     }
 
-    public void addMapping(String accountName, Long accountId) {
+    List<String> pendingSynonyms(String changedName) {
+        return accountMapping.keySet().stream()
+                .filter(this::canReuseSynonym)
+                .filter(name -> changedName == null || changedName.equals(name))
+                .toList();
+    }
+
+    boolean recheck(Counterparties counterparties, Map<String, AccountSynonym> synonyms) {
+        splitLegacyMappings(counterparties);
+        boolean changed = false;
+        for (var group : counterparties.groups()) {
+            var synonym = synonyms.get(group.name());
+            if (synonym != null && canReuseSynonym(group.id()) && group.matches(synonym)) {
+                resolveMapping(group.id(), synonym.account().getId());
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    boolean canReuseSynonym(String taskId) {
+        return currentStage == ProcessingStage.MISSING_ACCOUNT
+                && accountMapping.containsKey(taskId)
+                && accountMapping.get(taskId) == null
+                && !restrictedNames.containsKey(taskId);
+    }
+
+    void resolveMapping(String taskId, long accountId) {
+        addMapping(taskId, accountId);
+        if (!hasMissingAccounts()) {
+            userReplied();
+            currentStage = ProcessingStage.IMPORTING;
+        }
+    }
+
+    void addMapping(String accountName, Long accountId) {
         accountMapping.put(accountName, accountId);
     }
 
