@@ -9,3 +9,13 @@ properties:
     type: string
   variables:
     type: process-variable
+  maskedIdentifier:
+    type: string
+    description: Masked counterparty IBAN when available.
+  affectedTransactions:
+    type: integer
+    description: Total rows for this decision, including rows beyond the preview.
+  examples:
+    type: array
+    maxItems: 3
+    items: { $ref: '#/components/schemas/mapping-example' }

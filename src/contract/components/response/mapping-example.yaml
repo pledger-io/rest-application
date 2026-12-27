@@ -1,0 +1,9 @@
+type: object
+required: [ date, amount, currency, targetAccountId, targetAccountName ]
+properties:
+  date: { type: string, format: date }
+  amount: { type: number }
+  currency: { type: string }
+  description: { type: string }
+  targetAccountId: { type: integer, format: int64 }
+  targetAccountName: { type: string }

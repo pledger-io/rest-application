@@ -127,6 +127,20 @@ class BatchImporterController implements BatchImporterApi, BatchTaskEngineApi {
                 .map(task -> {
                     TaskResponse converted = new TaskResponse(task.id(), task.type());
                     converted.setVariables(task.properties());
+                    if (task.review() != null) {
+                        var review = task.review();
+                        converted.setMaskedIdentifier(review.maskedIdentifier());
+                        converted.setAffectedTransactions(review.affectedTransactions());
+                        converted.setExamples(review.examples().stream()
+                                .map(example -> new MappingExample(
+                                                example.date(),
+                                                example.amount(),
+                                                example.currency(),
+                                                example.targetAccountId(),
+                                                example.targetAccountName())
+                                        .description(example.description()))
+                                .toList());
+                    }
                     return converted;
                 })
                 .toList();

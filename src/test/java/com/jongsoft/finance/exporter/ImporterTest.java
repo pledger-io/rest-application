@@ -92,7 +92,7 @@ class ImporterTest extends RestTestSetup {
         await()
             .atMost(15, TimeUnit.SECONDS)
             .pollInterval(1, TimeUnit.SECONDS)
-            .until(() -> requests.fetchBatchTasks(batchSlug).extract().statusCode() == 200);
+            .untilAsserted(() -> requests.fetchBatchTasks(batchSlug).statusCode(200));
 
         requests.fetchBatchJob(batchSlug)
             .statusCode(200)
@@ -114,7 +114,7 @@ class ImporterTest extends RestTestSetup {
         await()
             .atMost(30, TimeUnit.SECONDS)
             .pollInterval(1, TimeUnit.SECONDS)
-            .until(() -> requests.fetchBatchTasks(batchSlug).extract().statusCode() == 200);
+            .untilAsserted(() -> requests.fetchBatchTasks(batchSlug).statusCode(200));
 
         requests.fetchBatchJob(batchSlug)
             .statusCode(200)
@@ -128,7 +128,17 @@ class ImporterTest extends RestTestSetup {
             .body("$", hasSize(1))
             .body("[0].id", equalTo("Janssen PA"))
             .body("[0].name", equalTo("account-mapping"))
-            .body("[0].variables", notNullValue())
+            .body("[0].maskedIdentifier", equalTo("NL••••4789"))
+            .body("[0].affectedTransactions", equalTo(1))
+            .body("[0].examples", hasSize(1))
+            .body("[0].examples[0].date", equalTo("2016-05-31"))
+            .body("[0].examples[0].amount", equalTo(14.19F))
+            .body("[0].examples[0].currency", equalTo("EUR"))
+            .body("[0].examples[0].description", containsString("Factuur 123"))
+            .body("[0].examples[0].description", not(containsString("NL69INGB")))
+            .body("[0].examples[0].targetAccountName", equalTo("Checking account"))
+            .body("[0].examples[0].targetAccountId", equalTo((int) accountId))
+            .body("[0].variables", not(hasKey("examples")))
             .extract().jsonPath().getMap("[0].variables");
 
         context.withBankAccount("Janssen PA", "EUR", "debtor");
@@ -136,7 +146,17 @@ class ImporterTest extends RestTestSetup {
             .statusCode(200)
             .extract().jsonPath().getLong("content[0].id");
 
+        context.withUser("other-reviewer@account.local")
+            .withBankAccount("Other account", "EUR", "default");
+        requests.authenticate("other-reviewer@account.local");
+        requests.fetchBatchTasks(batchSlug).statusCode(404);
+        long foreignId = requests.searchBankAccounts(0, 1, List.of("default"), "Other account")
+            .statusCode(200).extract().jsonPath().getLong("content[0].id");
+        requests.authenticate("csv-transaction-import@account.local");
+        accountMappings.put("accountId", foreignId);
+        requests.completeBatchTask(batchSlug, "Janssen PA", accountMappings).statusCode(404);
         accountMappings.put("accountId", creditorId);
+        requests.completeBatchTask(batchSlug, "wrong-id", accountMappings).statusCode(400);
 
         requests.completeBatchTask(batchSlug, "Janssen PA", accountMappings)
             .statusCode(204);
@@ -194,7 +214,7 @@ class ImporterTest extends RestTestSetup {
         await()
             .atMost(15, TimeUnit.SECONDS)
             .pollInterval(1, TimeUnit.SECONDS)
-            .until(() -> requests.fetchBatchTasks(batchSlug).extract().statusCode() == 200);
+            .untilAsserted(() -> requests.fetchBatchTasks(batchSlug).statusCode(200));
 
         Map<String, Object> configuration = requests.fetchBatchTasks(batchSlug)
             .statusCode(200)
