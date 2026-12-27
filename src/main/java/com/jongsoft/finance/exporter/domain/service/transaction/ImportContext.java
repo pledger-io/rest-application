@@ -100,11 +100,8 @@ class ImportContext {
         }
     }
 
-    ImportSummary summarize(boolean finished) {
+    ImportSummary summarize() {
         Long target = configuration == null ? null : configuration.accountId();
-        if (finished) {
-            return new ImportSummary(Status.COMPLETED, target);
-        }
         return switch (currentStage) {
             case CONFIGURATION -> new ImportSummary(Status.SETUP, target);
             case ACCOUNT_MAPPING -> new ImportSummary(Status.QUEUED, target);

@@ -54,32 +54,19 @@ class ImportSchedule {
         for (UserAccount userAccount : userProvider.lookup()) {
             MDC.put("correlationId", UUID.randomUUID().toString());
             InternalAuthenticationEvent.authenticate(userAccount.getUsername().email());
-
-            coordinator.forCurrentOwner(() -> importProvider
-                    .lookup()
-                    .filter(b -> b.getFinished() == null)
-                    .forEach(this::processImport));
+            coordinator.forCurrentOwner(this::runImportForUser);
         }
+    }
+
+    private void runImportForUser() {
+        importProvider.lookup().filter(b -> b.getFinished() == null).forEach(this::processImport);
     }
 
     void processImport(BatchImport batchImport) {
         ImportProcess process = coordinator.processFor(batchImport);
 
         try {
-            if (!process.loadContext(importerProviders)) {
-                if (process.isWaiting()) {
-                    coordinator.recheck(process, null);
-                    return;
-                }
-                if (process.isFailed()) {
-                    return;
-                }
-                log.debug("Continue import {}", batchImport.getSlug());
-                process.process(
-                        importerProviders,
-                        accountId -> accountProvider.lookup(accountId).get().getCurrency(),
-                        transactionCreationHandler);
-            }
+            processNextStep(process);
         } catch (IOException | RuntimeException e) {
             log.warn(
                     "Failed to process import {} ({})",
@@ -90,14 +77,32 @@ class ImportSchedule {
                 return;
             }
         }
+
         if (Control.Try(process::saveContext).isFailure()) {
             log.warn("Failed to save context for import {}", batchImport.getId());
         } else if (batchImport.getFinished() != null) {
-            try {
-                process.cleanupSnapshot();
-            } catch (RuntimeException e) {
+            Control.Try(process::cleanupSnapshot).recover(e -> {
                 log.warn("Failed to remove snapshot for import {}", batchImport.getId());
+                return null;
+            });
+        }
+    }
+
+    private void processNextStep(ImportProcess process) throws IOException {
+        boolean contextInitialized = !process.loadContext(importerProviders);
+        if (contextInitialized) {
+            if (process.isWaiting()) {
+                coordinator.recheck(process, null);
+                return;
             }
+            if (process.isFailed()) {
+                return;
+            }
+
+            process.process(
+                    importerProviders,
+                    accountId -> accountProvider.lookup(accountId).get().getCurrency(),
+                    transactionCreationHandler);
         }
     }
 }

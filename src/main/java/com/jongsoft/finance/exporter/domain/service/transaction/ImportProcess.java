@@ -56,24 +56,32 @@ public class ImportProcess {
     }
 
     private ImportContext readContext() throws IOException {
+        if (importContext != null) {
+            return importContext;
+        }
+
         String path = batchImport.getSlug() + "/context.json";
         if (Files.notExists(storageService.getUploadPath().resolve(path))) {
             return null;
         }
-        return Objects.requireNonNull(
+        importContext = Objects.requireNonNull(
                 objectMapper.readValue(storageService.read(path).get(), ImportContext.class));
+        return importContext;
     }
 
     public ImportSummary summarize() {
         boolean finished = batchImport.getFinished() != null;
+        if (finished) {
+            return new ImportSummary(Status.COMPLETED, null);
+        }
+
         try {
             return Control.Option(readContext())
-                    .map(context -> context.summarize(finished))
-                    .getOrSupply(() ->
-                            new ImportSummary(finished ? Status.COMPLETED : Status.SETUP, null));
+                    .map(ImportContext::summarize)
+                    .getOrSupply(() -> new ImportSummary(Status.SETUP, null));
         } catch (IOException | RuntimeException e) {
             log.warn("Cannot read summary for import {}", batchImport.getId());
-            return new ImportSummary(finished ? Status.COMPLETED : Status.FAILED, null);
+            return new ImportSummary(Status.FAILED, null);
         }
     }
 
@@ -129,9 +137,7 @@ public class ImportProcess {
 
     /// Only persisted review jobs participate. Never start a new import from a notification.
     public boolean recheckMappings(String changedName) throws IOException {
-        if (importContext == null) {
-            importContext = readContext();
-        }
+        readContext();
         if (importContext == null
                 || !importContext.isStaged()
                 || importContext.getCurrentStage() != ProcessingStage.MISSING_ACCOUNT) {
