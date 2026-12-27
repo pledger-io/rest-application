@@ -12,6 +12,7 @@ import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.exporter.adapter.api.ImportConfigurationProvider;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
 import com.jongsoft.finance.exporter.domain.model.AccountMapping;
+import com.jongsoft.finance.exporter.domain.model.AccountReview;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary;
@@ -41,6 +42,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -360,6 +362,7 @@ class CSVImportProviderTest extends JpaTestSetup {
                         + "20160531,Cafe,NL01,NL03BANK2222222222,GT,Bij,6,_,Tea\n");
         List<ImporterProvider<?>> csvProviders =
                 List.of(new CSVImportProvider(csv.storage(), objectMapper));
+        Mockito.when(csv.batch().getSlug()).thenReturn("csv");
         var upload = new ImportProcess(accountProvider, csv.batch(), csv.storage(), objectMapper);
         upload.loadContext(csvProviders);
         upload.completeTask(
@@ -367,6 +370,16 @@ class CSVImportProviderTest extends JpaTestSetup {
                 new ProcessConfiguration(createCSVConfiguration(), 1L, false, false));
         upload.saveContext();
         upload.process(csvProviders, _ -> "EUR", handler);
+        var pending = new ArrayList<>(process.reviewTasks(_ -> "Checking"));
+        pending.addAll(upload.reviewTasks(_ -> "Checking"));
+        var combined = AccountReview.combine(pending);
+        Assertions.assertThat(combined.affectedTransactions()).isEqualTo(4);
+        Assertions.assertThat(combined.decisions()).hasSize(3);
+        Assertions.assertThat(combined.decisions().getFirst().tasks())
+                .containsExactly(
+                        new AccountReview.Reference("batch", "Shop"),
+                        new AccountReview.Reference("csv", "Shop"));
+
         upload.completeTask("Shop", new AccountMapping("Shop", 3L));
         upload.completeTask("Cafe", new AccountMapping("Cafe", 3L));
         upload.saveContext();

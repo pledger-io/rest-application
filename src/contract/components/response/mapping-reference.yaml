@@ -1,0 +1,7 @@
+type: object
+required: [ jobSlug, taskId ]
+properties:
+  jobSlug: { type: string }
+  taskId:
+    type: string
+    description: Stable within the referenced import.

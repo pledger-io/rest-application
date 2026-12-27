@@ -16,7 +16,9 @@ public record UserTask(String id, String type, ProcessVariable properties, Revie
 
     @Serdeable
     public record Review(
-            String maskedIdentifier, int affectedTransactions, List<Example> examples) {}
+            String maskedIdentifier, Integer affectedTransactions, List<Example> examples) {
+        public static final int EXAMPLE_LIMIT = 3;
+    }
 
     @Serdeable
     public record Example(

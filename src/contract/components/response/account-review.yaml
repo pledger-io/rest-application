@@ -1,0 +1,14 @@
+type: object
+required: [ pendingDecisions, decisions ]
+properties:
+  pendingDecisions:
+    type: integer
+    minimum: 0
+    description: Distinct decisions in this queue.
+  affectedTransactions:
+    type: integer
+    minimum: 0
+    description: Total affected rows. Omitted if a legacy job has no row counts.
+  decisions:
+    type: array
+    items: { $ref: '#/components/schemas/mapping-decision' }

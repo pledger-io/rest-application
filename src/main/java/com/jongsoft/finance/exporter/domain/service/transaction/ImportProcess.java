@@ -271,48 +271,87 @@ public class ImportProcess {
         }
 
         if (currentStage == ProcessingStage.MISSING_ACCOUNT) {
-            List<UserTask> mappingTasks = new ArrayList<>();
-            if (importContext.isStaged()) {
-                var target = importContext.getConfiguration().accountId();
-                var targetName = accountNameFor.apply(target);
-                var snapshot = readSnapshot();
-                var counterparties = new Counterparties(snapshot.transactions());
-                importContext.splitLegacyMappings(counterparties);
-                for (var group : counterparties.groups()) {
-                    if (!importContext.getAccountMapping().containsKey(group.id())
-                            || importContext.getAccountMapping().get(group.id()) != null) {
-                        continue;
-                    }
-                    var examples = group.rows().stream()
-                            .limit(3)
-                            .map(row -> new UserTask.Example(
-                                    row.transactionDate(),
-                                    row.amount(),
-                                    snapshot.currency(),
-                                    row.previewDescription(),
-                                    target,
-                                    targetName))
-                            .toList();
-                    mappingTasks.add(new UserTask(
-                            group.id(),
-                            "account-mapping",
-                            new AccountMapping(group.name(), null),
-                            new UserTask.Review(
-                                    group.maskedIdentifier(), group.rows().size(), examples)));
-                }
-                return mappingTasks;
-            }
-            for (var accountName : importContext.getAccountMapping().keySet()) {
-                if (importContext.getAccountMapping().get(accountName) != null) {
-                    continue;
-                }
-                mappingTasks.add(new UserTask(
-                        accountName, "account-mapping", new AccountMapping(accountName, null)));
-            }
-            return mappingTasks;
+            return reviewTasks(accountNameFor).stream()
+                    .map(AccountReview.PendingTask::asUserTask)
+                    .toList();
         }
 
         throw StatusException.notFound("No tasks available");
+    }
+
+    private boolean awaitingReview() throws IOException {
+        return batchImport.getFinished() == null
+                && readContext() != null
+                && isWaiting()
+                && importContext.getCurrentStage() == ProcessingStage.MISSING_ACCOUNT;
+    }
+
+    private void prepareMappings() throws IOException {
+        if (!importContext.isGroupedByIdentifier() && importContext.isStaged()) {
+            importContext.splitLegacyMappings(new Counterparties(readSnapshot().transactions()));
+        }
+    }
+
+    public AccountMapping pendingMapping(String taskId, Long accountId) throws IOException {
+        if (awaitingReview()) {
+            prepareMappings();
+            if (importContext.isPendingMapping(taskId)) {
+                return new AccountMapping(importContext.mappingName(taskId), accountId);
+            }
+        }
+        throw StatusException.conflict("Mapping task is no longer pending.");
+    }
+
+    public List<AccountReview.PendingTask> reviewTasks(Function<Long, String> accountNameFor)
+            throws IOException {
+        if (!awaitingReview()) {
+            return List.of();
+        }
+        String slug = batchImport.getSlug();
+        if (!importContext.isStaged()) {
+            return importContext.getAccountMapping().keySet().stream()
+                    .filter(importContext::isPendingMapping)
+                    .sorted()
+                    .map(name -> new AccountReview.PendingTask(
+                            new AccountReview.Reference(slug, name),
+                            name,
+                            null,
+                            false,
+                            new UserTask.Review(
+                                    null,
+                                    importContext.getTransactionCounts().get(name),
+                                    List.of())))
+                    .toList();
+        }
+
+        var target = importContext.getConfiguration().accountId();
+        var targetName = accountNameFor.apply(target);
+        var snapshot = readSnapshot();
+        var counterparties = new Counterparties(snapshot.transactions());
+        importContext.splitLegacyMappings(counterparties);
+        List<AccountReview.PendingTask> tasks = new ArrayList<>();
+        for (var group : counterparties.groups()) {
+            if (!importContext.isPendingMapping(group.id())) {
+                continue;
+            }
+            var examples = group.rows().stream()
+                    .limit(UserTask.Review.EXAMPLE_LIMIT)
+                    .map(row -> new UserTask.Example(
+                            row.transactionDate(),
+                            row.amount(),
+                            snapshot.currency(),
+                            row.previewDescription(),
+                            target,
+                            targetName))
+                    .toList();
+            tasks.add(new AccountReview.PendingTask(
+                    new AccountReview.Reference(slug, group.id()),
+                    group.name(),
+                    group.iban(),
+                    importContext.canReuseSynonym(group.id()),
+                    new UserTask.Review(group.maskedIdentifier(), group.rows().size(), examples)));
+        }
+        return tasks;
     }
 
     public void completeTask(String taskId, ProcessVariable userData) throws IOException {
@@ -338,16 +377,9 @@ public class ImportProcess {
                     throw StatusException.badRequest("Missing account id.");
                 }
 
-                if (!importContext.isGroupedByIdentifier() && importContext.isStaged()) {
-                    importContext.splitLegacyMappings(
-                            new Counterparties(readSnapshot().transactions()));
-                }
-                var relevantMapping = importContext.getAccountMapping().get(taskId);
-                var restrictedName =
-                        importContext.getRestrictedNames().getOrDefault(taskId, taskId);
-                if (!importContext.getAccountMapping().containsKey(taskId)
-                        || relevantMapping != null
-                        || !Objects.equals(restrictedName, name)) {
+                prepareMappings();
+                if (!importContext.isPendingMapping(taskId)
+                        || !Objects.equals(importContext.mappingName(taskId), name)) {
                     throw StatusException.badRequest("Unknown or resolved mapping task.");
                 }
                 rememberMapping(taskId, new AccountMapping(name, accountId));

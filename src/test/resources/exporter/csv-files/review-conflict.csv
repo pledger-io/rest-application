@@ -1,0 +1,4 @@
+Datum,Naam/Omschrijving,Rekening,Tegenrekening,Code,Af/Bij,Bedrag,Valuta,Mutatiesoort
+20160601,Janssen PA,NL20INGB0001234567,NL12ABNA0000004789,GT,Bij,"10,00",Internetbankieren,Other account
+20160602,Market,NL20INGB0001234567,,GT,Bij,"15,00",Internetbankieren,First purchase
+20160603,Market,NL20INGB0001234567,,GT,Bij,"12,00",Internetbankieren,Second purchase

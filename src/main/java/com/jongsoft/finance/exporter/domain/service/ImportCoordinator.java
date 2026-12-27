@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /// The scheduler and task submissions both replace the same stored contexts.
@@ -40,9 +41,16 @@ class ImportCoordinator {
     }
 
     void forCurrentOwner(Runnable action) {
+        forCurrentOwner(() -> {
+            action.run();
+            return null;
+        });
+    }
+
+    <T> T forCurrentOwner(Supplier<T> action) {
         int index = Math.floorMod(authentication.authenticated().hashCode(), locks.length);
         synchronized (locks[index]) {
-            action.run();
+            return action.get();
         }
     }
 

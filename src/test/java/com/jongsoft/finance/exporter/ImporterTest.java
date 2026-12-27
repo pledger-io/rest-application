@@ -220,8 +220,82 @@ class ImporterTest extends RestTestSetup {
         }
     }
 
+    @Test
+    @DisplayName("Combined review keeps original task references and isolates conflicting identifiers")
+    void combinedAccountReview(PledgerContext context, PledgerRequests requests) {
+        String owner = "combined-review@account.local";
+        context.withUser(owner)
+            .withBankAccount("Checking", "EUR", "default")
+            .withBankAccount("Merchant", "EUR", "debtor");
+        requests.authenticate(owner);
+        long target = requests.searchBankAccounts(0, 1, List.of("default"), "Checking")
+            .extract().jsonPath().getLong("content[0].id");
+        long merchant = requests.searchBankAccounts(0, 1, List.of("debtor"), "Merchant")
+            .extract().jsonPath().getLong("content[0].id");
+        String config = requests.createAttachment("/exporter/configuration/valid-config.json")
+            .statusCode(201).extract().jsonPath().getString("fileCode");
+        requests.createBatchConfig("shared", "CSVImportProvider", config).statusCode(201);
+
+        String first = waitingImport(requests, target);
+        String second = waitingImport(requests, target);
+        String third = waitingImport(requests, target, "review-conflict.csv");
+        requests.fetchAccountReview(null)
+            .statusCode(200)
+            .body("pendingDecisions", equalTo(3))
+            .body("affectedTransactions", equalTo(5))
+            .body("decisions", hasSize(3))
+            .body("decisions[0].tasks.jobSlug", contains(first, second))
+            .body("decisions[0].tasks.taskId", contains("Janssen PA", "Janssen PA"))
+            .body("decisions[0].affectedTransactions", equalTo(2))
+            .body("decisions[0].examples", hasSize(2))
+            .body("decisions[0].maskedIdentifier", equalTo("NL••••4789"))
+            .body("decisions[1].maskedIdentifier", equalTo("NL••••4789"))
+            .body("decisions[1].tasks.jobSlug", contains(third))
+            .body("decisions[2].name", equalTo("Market"))
+            .body("decisions[2].affectedTransactions", equalTo(2))
+            .body(not(containsString("NL12ABNA")));
+        requests.fetchAccountReview(second)
+            .statusCode(200)
+            .body("pendingDecisions", equalTo(1))
+            .body("affectedTransactions", equalTo(1))
+            .body("decisions[0].tasks.jobSlug", contains(second));
+
+        String other = "combined-review-other@account.local";
+        context.withUser(other).withBankAccount("Private", "EUR", "default");
+        requests.authenticate(other);
+        long foreign = requests.searchBankAccounts(0, 1, List.of("default"), "Private")
+            .extract().jsonPath().getLong("content[0].id");
+        requests.fetchAccountReview(null).statusCode(200)
+            .body("pendingDecisions", equalTo(0)).body("decisions", empty());
+        requests.fetchAccountReview(first).statusCode(404);
+        requests.resolveAccountReview(first, "Janssen PA", foreign).statusCode(404);
+        requests.authenticate(owner);
+        requests.resolveAccountReview(first, "Janssen PA", foreign).statusCode(404);
+        requests.resolveAccountReview(first, "Janssen PA", merchant).statusCode(204);
+        requests.resolveAccountReview(second, "Janssen PA", target).statusCode(409);
+
+        requests.fetchAccountReview(null)
+            .body("pendingDecisions", equalTo(2))
+            .body("affectedTransactions", equalTo(3))
+            .body("decisions[0].tasks.jobSlug", contains(third));
+        requests.resolveAccountReview(third, "Market", merchant).statusCode(204);
+        requests.resolveAccountReview(third, "Market", target).statusCode(409);
+        requests.fetchAccountReview(third)
+            .body("pendingDecisions", equalTo(1))
+            .body("affectedTransactions", equalTo(1))
+            .body("decisions[0].tasks[0].taskId", equalTo("Janssen PA"));
+        requests.fetchBatchTasks(third).body("[0].id", equalTo("Janssen PA"));
+        requests.resolveAccountReview(third, "Janssen PA", merchant).statusCode(204);
+        requests.fetchAccountReview(null).body("pendingDecisions", equalTo(0))
+            .body("affectedTransactions", equalTo(0)).body("decisions", empty());
+    }
+
     private String waitingImport(PledgerRequests requests, long target) {
-        String file = requests.createAttachment("/exporter/csv-files/single-deposit.csv")
+        return waitingImport(requests, target, "single-deposit.csv");
+    }
+
+    private String waitingImport(PledgerRequests requests, long target, String input) {
+        String file = requests.createAttachment("/exporter/csv-files/" + input)
             .statusCode(201).extract().jsonPath().getString("fileCode");
         String slug = requests.createBatchJob("shared", file)
             .statusCode(201).extract().jsonPath().getString("slug");

@@ -1,0 +1,46 @@
+get:
+  operationId: getAccountReview
+  tags: [ batch-task-engine ]
+  summary: List unresolved account decisions for the authenticated user
+  parameters:
+    - name: jobSlug
+      in: query
+      description: Limit all counts, examples and task references to this import.
+      schema: { type: string, minLength: 1 }
+  responses:
+    "200":
+      description: Pending decisions grouped across compatible import tasks
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/account-review-response' }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+post:
+  operationId: resolveAccountReview
+  tags: [ batch-task-engine ]
+  summary: Resolve an original task and recheck compatible waiting imports
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [ jobSlug, taskId, accountId ]
+          properties:
+            jobSlug: { type: string, minLength: 1 }
+            taskId: { type: string, minLength: 1 }
+            accountId: { type: integer, format: int64, minimum: 1 }
+  responses:
+    "204":
+      description: Decision saved. Reload the review queue for updated progress.
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409":
+      description: The task is no longer pending. Reload the review queue.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/json-error-response' }

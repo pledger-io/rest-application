@@ -167,10 +167,17 @@ class ImportContext {
     }
 
     boolean canReuseSynonym(String taskId) {
+        return isPendingMapping(taskId) && !restrictedNames.containsKey(taskId);
+    }
+
+    String mappingName(String taskId) {
+        return restrictedNames.getOrDefault(taskId, taskId);
+    }
+
+    boolean isPendingMapping(String taskId) {
         return currentStage == ProcessingStage.MISSING_ACCOUNT
                 && accountMapping.containsKey(taskId)
-                && accountMapping.get(taskId) == null
-                && !restrictedNames.containsKey(taskId);
+                && accountMapping.get(taskId) == null;
     }
 
     void resolveMapping(String taskId, long accountId) {
