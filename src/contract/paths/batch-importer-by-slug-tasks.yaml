@@ -23,6 +23,7 @@ post:
   operationId: completeTask
   tags: [ batch-task-engine ]
   summary: Complete task
+  description: Submit only the task id and variables. Mapping examples are response-only.
   requestBody:
     content:
       application/json:
@@ -30,11 +31,11 @@ post:
           type: object
           required: [ name, variables ]
           properties:
-            name: { type: string }
+            name: { type: string, description: The task id returned by GET. }
             variables: { $ref: '#/components/schemas/process-variable' }
   responses:
     "204":
       description: A confirmation that task was completed
     "401": { $ref: '#/components/responses/401' }
     "403": { $ref: '#/components/responses/403' }
-    "404": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }

@@ -1,7 +1,5 @@
 package com.jongsoft.finance.exporter.domain.service.transaction;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
@@ -11,16 +9,15 @@ import com.jongsoft.finance.banking.domain.model.TransactionCreationHandler;
 import com.jongsoft.finance.banking.types.TransactionLinkType;
 import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.domain.model.ProcessVariable;
-import com.jongsoft.finance.exporter.domain.model.AccountMapping;
-import com.jongsoft.finance.exporter.domain.model.BatchImport;
-import com.jongsoft.finance.exporter.domain.model.ImportSummary;
+import com.jongsoft.finance.exporter.domain.model.*;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary.Status;
-import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
-import com.jongsoft.finance.exporter.domain.model.UserTask;
 import com.jongsoft.finance.exporter.domain.service.ImporterProvider;
 import com.jongsoft.finance.exporter.domain.service.TransactionDTO;
 import com.jongsoft.finance.exporter.types.ProcessingStage;
 import com.jongsoft.finance.suggestion.domain.commands.ApplyTransactionRulesCommand;
+import com.jongsoft.lang.Control;
+
+import io.micronaut.serde.ObjectMapper;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,49 +25,56 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 public class ImportProcess {
 
+    @FunctionalInterface
+    public interface AccountResolver extends Function<String, Account> {}
+
     private static final Logger log = LoggerFactory.getLogger(ImportProcess.class);
 
     private ImportContext importContext;
 
-    private final Function<String, Long> accountResolver;
+    private final AccountResolver accountResolver;
     private final BatchImport batchImport;
     private final StorageService storageService;
-    private static final ObjectMapper objectMapper = new JsonMapper();
+    private final ObjectMapper objectMapper;
 
     public ImportProcess(
-            Function<String, Long> accountResolver,
+            AccountResolver accountResolver,
             BatchImport batchImport,
-            StorageService storageService) {
+            StorageService storageService,
+            ObjectMapper objectMapper) {
         this.accountResolver = accountResolver;
         this.batchImport = batchImport;
         this.storageService = storageService;
+        this.objectMapper = objectMapper;
     }
 
-    private static ImportContext readContext(BatchImport batch, StorageService storage)
-            throws IOException {
-        String path = batch.getSlug() + "/context.json";
-        if (Files.notExists(storage.getUploadPath().resolve(path))) {
+    private ImportContext readContext() throws IOException {
+        String path = batchImport.getSlug() + "/context.json";
+        if (Files.notExists(storageService.getUploadPath().resolve(path))) {
             return null;
         }
         return Objects.requireNonNull(
-                objectMapper.readValue(storage.read(path).get(), ImportContext.class));
+                objectMapper.readValue(storageService.read(path).get(), ImportContext.class));
     }
 
-    public static ImportSummary summarize(BatchImport batch, StorageService storage) {
-        boolean finished = batch.getFinished() != null;
+    public ImportSummary summarize() {
+        boolean finished = batchImport.getFinished() != null;
         try {
-            var context = readContext(batch, storage);
-            return context == null
-                    ? new ImportSummary(finished ? Status.COMPLETED : Status.SETUP, null)
-                    : context.summarize(finished);
+            return Control.Option(readContext())
+                    .map(context -> context.summarize(finished))
+                    .getOrSupply(() ->
+                            new ImportSummary(finished ? Status.COMPLETED : Status.SETUP, null));
         } catch (IOException | RuntimeException e) {
-            log.warn("Cannot read summary for import {}", batch.getId());
+            log.warn("Cannot read summary for import {}", batchImport.getId());
             return new ImportSummary(finished ? Status.COMPLETED : Status.FAILED, null);
         }
     }
@@ -102,49 +106,96 @@ public class ImportProcess {
                         + batchImport.getConfig().getType()));
     }
 
-    public List<TransactionDTO> preview(
-            io.micronaut.serde.ObjectMapper mapper, String opposingName, int limit)
-            throws IOException {
-        return TransactionSnapshot.read(
-                        storageService,
-                        mapper,
-                        batchImport,
-                        importContext.getConfiguration().accountId())
-                .transactions()
-                .stream()
-                .filter(row -> Objects.equals(row.opposingName(), opposingName))
-                .limit(limit)
-                .toList();
+    private TransactionSnapshot readSnapshot() throws IOException {
+        var snapshot = objectMapper.readValue(
+                storageService
+                        .read(TransactionSnapshot.path(batchImport))
+                        .getOrThrow(() -> new IOException("Missing transaction snapshot")),
+                TransactionSnapshot.class);
+
+        if (!snapshot.isValidFor(batchImport, importContext.getConfiguration().accountId())) {
+            throw new IOException("Incompatible transaction snapshot");
+        }
+
+        return snapshot;
+    }
+
+    public List<TransactionDTO> preview(String taskId, int limit) throws IOException {
+        return new Counterparties(readSnapshot().transactions())
+                .groups().stream()
+                        .filter(group -> group.id().equals(taskId))
+                        .flatMap(group -> group.rows().stream())
+                        .limit(limit)
+                        .toList();
+    }
+
+    public void prepareMappingSubmission() throws IOException {
+        if (!importContext.isGroupedByIdentifier()
+                && importContext.isStaged()
+                && importContext.getCurrentStage() == ProcessingStage.MISSING_ACCOUNT) {
+            importContext.splitLegacyMappings(new Counterparties(readSnapshot().transactions()));
+        }
     }
 
     public void process(
             List<ImporterProvider<?>> importProviders,
-            io.micronaut.serde.ObjectMapper mapper,
             Function<Long, String> locateCurrency,
             TransactionCreationHandler transactionCreationHandler)
             throws IOException {
         var relevantProvider = providerFor(importProviders);
-
         var stage = importContext.getCurrentStage();
         if (stage != ProcessingStage.ACCOUNT_MAPPING && stage != ProcessingStage.IMPORTING) {
             return;
         }
-        var snapshot = TransactionSnapshot.load(
-                storageService,
-                mapper,
-                batchImport,
-                importContext,
-                relevantProvider,
-                locateCurrency.apply(importContext.getConfiguration().accountId()));
-        importContext.setCurrentStage(
-                stage == ProcessingStage.ACCOUNT_MAPPING
-                        ? processAccountMapping(snapshot)
-                        : processImporting(snapshot, transactionCreationHandler));
+
+        long accountId = importContext.getConfiguration().accountId();
+        String currency = locateCurrency.apply(accountId);
+        var target = storageService.getUploadPath().resolve(TransactionSnapshot.path(batchImport));
+        TransactionSnapshot snapshot;
+        if (importContext.isStaged() || !Files.notExists(target)) {
+            snapshot = readSnapshot();
+            if (!currency.equals(snapshot.currency())) {
+                throw new IOException("Target currency changed after staging");
+            }
+            importContext.setStaged(true);
+        } else {
+            List<TransactionDTO> rows = new ArrayList<>();
+            relevantProvider.readTransactions(
+                    rows::add,
+                    importContext.getConfiguration().importerConfiguration(),
+                    batchImport);
+            snapshot = new TransactionSnapshot(
+                    TransactionSnapshot.VERSION,
+                    batchImport.getSlug(),
+                    relevantProvider.getImporterType(),
+                    accountId,
+                    currency,
+                    rows);
+            if (!rows.isEmpty()) {
+                try {
+                    String token = storageService.store(objectMapper.writeValueAsBytes(snapshot));
+                    Files.move(
+                            storageService.getUploadPath().resolve(token),
+                            target,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException e) {
+                    markFailed();
+                    throw e;
+                }
+                importContext.setStaged(true);
+            }
+        }
+
+        if (stage == ProcessingStage.ACCOUNT_MAPPING) {
+            importContext.setCurrentStage(processAccountMapping(snapshot));
+        } else {
+            importContext.setCurrentStage(processImporting(snapshot, transactionCreationHandler));
+        }
     }
 
     /** Returns true when the initial setup context still needs to be saved. */
     public boolean loadContext(List<ImporterProvider<?>> importProviders) throws IOException {
-        importContext = readContext(batchImport, storageService);
+        importContext = readContext();
         if (importContext != null) {
             return false;
         }
@@ -169,7 +220,8 @@ public class ImportProcess {
                 StandardCopyOption.REPLACE_EXISTING);
     }
 
-    public List<UserTask> computeUserTasks() {
+    public List<UserTask> computeUserTasks(Function<Long, String> accountNameFor)
+            throws IOException {
         ProcessingStage currentStage = importContext.getCurrentStage();
 
         if (currentStage == ProcessingStage.CONFIGURATION) {
@@ -179,6 +231,36 @@ public class ImportProcess {
 
         if (currentStage == ProcessingStage.MISSING_ACCOUNT) {
             List<UserTask> mappingTasks = new ArrayList<>();
+            if (importContext.isStaged()) {
+                var target = importContext.getConfiguration().accountId();
+                var targetName = accountNameFor.apply(target);
+                var snapshot = readSnapshot();
+                var counterparties = new Counterparties(snapshot.transactions());
+                importContext.splitLegacyMappings(counterparties);
+                for (var group : counterparties.groups()) {
+                    if (!importContext.getAccountMapping().containsKey(group.id())
+                            || importContext.getAccountMapping().get(group.id()) != null) {
+                        continue;
+                    }
+                    var examples = group.rows().stream()
+                            .limit(3)
+                            .map(row -> new UserTask.Example(
+                                    row.transactionDate(),
+                                    row.amount(),
+                                    snapshot.currency(),
+                                    row.previewDescription(),
+                                    target,
+                                    targetName))
+                            .toList();
+                    mappingTasks.add(new UserTask(
+                            group.id(),
+                            "account-mapping",
+                            new AccountMapping(group.name(), null),
+                            new UserTask.Review(
+                                    group.maskedIdentifier(), group.rows().size(), examples)));
+                }
+                return mappingTasks;
+            }
             for (var accountName : importContext.getAccountMapping().keySet()) {
                 if (importContext.getAccountMapping().get(accountName) != null) {
                     continue;
@@ -215,8 +297,18 @@ public class ImportProcess {
                     throw StatusException.badRequest("Missing account id.");
                 }
 
-                RegisterSynonymCommand.synonymRegistered(accountId, name);
-                importContext.addMapping(name, accountId);
+                var relevantMapping = importContext.getAccountMapping().get(taskId);
+                var restrictedName =
+                        importContext.getRestrictedNames().getOrDefault(taskId, taskId);
+                if (!importContext.getAccountMapping().containsKey(taskId)
+                        || relevantMapping != null
+                        || !Objects.equals(restrictedName, name)) {
+                    throw StatusException.badRequest("Unknown or resolved mapping task.");
+                }
+                if (!importContext.getRestrictedNames().containsKey(taskId)) {
+                    RegisterSynonymCommand.synonymRegistered(accountId, name);
+                }
+                importContext.addMapping(taskId, accountId);
                 if (!importContext.hasMissingAccounts()) {
                     importContext.userReplied();
                     importContext.setCurrentStage(ProcessingStage.IMPORTING);
@@ -228,12 +320,22 @@ public class ImportProcess {
     }
 
     private ProcessingStage processAccountMapping(TransactionSnapshot snapshot) {
-        Consumer<TransactionDTO> accountExtractor = transaction -> {
-            importContext.recordTransaction(
-                    transaction.opposingName(), accountResolver.apply(transaction.opposingName()));
-        };
+        for (var group : new Counterparties(snapshot.transactions()).groups()) {
+            if (group.ambiguous()) {
+                importContext.recordGroup(group, null, true);
+                continue;
+            }
 
-        snapshot.transactions().forEach(accountExtractor);
+            Account candidate = accountResolver.apply(group.name());
+            if (candidate == null && importContext.getConfiguration().generateAccounts()) {
+                Account.create(null, group.name(), "EUR", "creditor");
+                candidate = accountResolver.apply(group.name());
+            }
+
+            boolean conflict = candidate != null && group.conflictsWith(candidate.getIban());
+            Long accountId = candidate == null || conflict ? null : candidate.getId();
+            importContext.recordGroup(group, accountId, conflict);
+        }
         if (importContext.getAccountMapping().isEmpty()) {
             log.debug("No transactions found, re-starting configuration process.");
             importContext.waitForUser();
@@ -241,21 +343,8 @@ public class ImportProcess {
         }
 
         if (importContext.hasMissingAccounts()) {
-            log.debug("Missing accounts: {}", importContext.getAccountMapping().size());
-            if (importContext.getConfiguration().generateAccounts()) {
-                importContext.getAccountMapping().entrySet().stream()
-                        .filter(entry -> entry.getValue() == null)
-                        .forEach(entry -> {
-                            Account.create(null, entry.getKey(), "EUR", "creditor");
-                            importContext.addMapping(
-                                    entry.getKey(), accountResolver.apply(entry.getKey()));
-                        });
-            }
-
-            if (importContext.hasMissingAccounts()) {
-                importContext.waitForUser();
-                return ProcessingStage.MISSING_ACCOUNT;
-            }
+            importContext.waitForUser();
+            return ProcessingStage.MISSING_ACCOUNT;
         }
 
         log.debug("Account mapping complete, starting import process.");
@@ -264,8 +353,14 @@ public class ImportProcess {
 
     private ProcessingStage processImporting(
             TransactionSnapshot snapshot, TransactionCreationHandler transactionCreationHandler) {
+        var counterparties = new Counterparties(snapshot.transactions());
+        importContext.splitLegacyMappings(counterparties);
+        if (importContext.hasMissingAccounts()) {
+            importContext.waitForUser();
+            return ProcessingStage.MISSING_ACCOUNT;
+        }
         Consumer<TransactionDTO> importJob = transaction -> {
-            long accountId = importContext.locateAccount(transaction.opposingName());
+            long accountId = importContext.locateAccount(counterparties.taskId(transaction));
 
             var transactionId =
                     transactionCreationHandler.handleCreatedEvent(new CreateTransactionCommand(
@@ -292,7 +387,7 @@ public class ImportProcess {
 
     public void cleanupSnapshot() {
         if (importContext.getCurrentStage() == ProcessingStage.COMPLETED) {
-            TransactionSnapshot.cleanup(storageService, batchImport);
+            storageService.remove(TransactionSnapshot.path(batchImport));
         }
     }
 }

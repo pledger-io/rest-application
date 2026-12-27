@@ -211,6 +211,7 @@ components:
     batch-configuration-response: { $ref: './components/response/batch-configuration.yaml' }
     rule-response: { $ref: './components/response/transaction-rule.yaml' }
     rule-group-response: { $ref: './components/response/transaction-rule-group.yaml' }
+    mapping-example: { $ref: './components/response/mapping-example.yaml' }
     task-response: { $ref: './components/response/task.yaml' }
 
     enable-mfa-request:

@@ -1,12 +1,12 @@
 package com.jongsoft.finance.exporter.domain.service;
 
 import com.jongsoft.finance.banking.adapter.api.AccountProvider;
+import com.jongsoft.finance.banking.domain.model.Account;
 import com.jongsoft.finance.banking.domain.model.TransactionCreationHandler;
 import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.adapter.api.UserProvider;
 import com.jongsoft.finance.core.domain.commands.InternalAuthenticationEvent;
 import com.jongsoft.finance.core.domain.model.UserAccount;
-import com.jongsoft.finance.core.value.WithId;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.service.transaction.ImportProcess;
@@ -68,16 +68,15 @@ class ImportSchedule {
         }
     }
 
-    private Long lookupAccount(String name) {
+    private Account lookupAccount(String name) {
         return accountProvider
                 .lookup(name)
-                .map(WithId::getId)
-                .getOrSupply(() ->
-                        accountProvider.synonymOf(name).map(WithId::getId).getOrSupply(() -> null));
+                .getOrSupply(() -> accountProvider.synonymOf(name).getOrSupply(() -> null));
     }
 
     void processImport(BatchImport batchImport) {
-        ImportProcess process = new ImportProcess(this::lookupAccount, batchImport, storageService);
+        ImportProcess process =
+                new ImportProcess(this::lookupAccount, batchImport, storageService, mapper);
 
         try {
             if (!process.loadContext(importerProviders)) {
@@ -87,7 +86,6 @@ class ImportSchedule {
                 log.debug("Continue import {}", batchImport.getSlug());
                 process.process(
                         importerProviders,
-                        mapper,
                         accountId -> accountProvider.lookup(accountId).get().getCurrency(),
                         transactionCreationHandler);
             }
@@ -95,7 +93,8 @@ class ImportSchedule {
             log.warn(
                     "Failed to process import {} ({})",
                     batchImport.getId(),
-                    e.getClass().getSimpleName());
+                    e.getClass().getSimpleName(),
+                    e);
             if (!process.markFailed()) {
                 return;
             }

@@ -35,6 +35,11 @@ public record TransactionDTO(
         // Optional: The tags of the transaction
         List<String> tags) {
 
+    public String previewDescription() {
+        if (description == null) return null;
+        return description.replaceAll("(?i)\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]){11,30}\\b", "••••");
+    }
+
     @Override
     public String toString() {
         return "Transfer of "

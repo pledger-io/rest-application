@@ -3,11 +3,14 @@ package com.jongsoft.finance.exporter.domain.service.csv;
 import com.jongsoft.finance.JpaTestSetup;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
+import com.jongsoft.finance.banking.domain.commands.RegisterSynonymCommand;
+import com.jongsoft.finance.banking.domain.model.Account;
 import com.jongsoft.finance.banking.domain.model.TransactionCreationHandler;
 import com.jongsoft.finance.banking.types.TransactionType;
 import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.exporter.adapter.api.ImportConfigurationProvider;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
+import com.jongsoft.finance.exporter.domain.model.AccountMapping;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
@@ -169,6 +172,63 @@ class CSVImportProviderTest extends JpaTestSetup {
     @Test
     @DisplayName("replays snapshot after restart")
     void replaysSnapshotAfterRestart(@TempDir Path root) throws IOException {
+        var fixture = setupBatch(root);
+        var storage = fixture.storage();
+        var batch = fixture.batch();
+        Files.writeString(
+                root.resolve("input"),
+                "header\n20160531,Shop,NL01,NL02,GT,Bij,123456789.123456789,_,Coffee\n");
+        List<ImporterProvider<?>> providers = List.of(new CSVImportProvider(storage, objectMapper));
+        var handler = Mockito.mock(TransactionCreationHandler.class);
+        var candidate = Mockito.mock(Account.class);
+        Mockito.when(candidate.getId()).thenReturn(2L);
+        var process = new ImportProcess(_ -> candidate, batch, storage, objectMapper);
+        process.loadContext(providers);
+        process.saveContext();
+        process.loadContext(providers);
+        Assertions.assertThat(process.isWaiting())
+                .as("restored configuration task")
+                .isTrue();
+        process.completeTask(
+                "configuration",
+                new ProcessConfiguration(createCSVConfiguration(), 1L, false, false));
+        process.saveContext();
+        process.process(providers, _ -> "USD", handler);
+        process.saveContext();
+        process.cleanupSnapshot();
+        var snapshot = root.resolve("batch/transactions.json");
+        Assertions.assertThat(snapshot).exists();
+        Files.delete(root.resolve("input"));
+
+        var resumed = new ImportProcess(_ -> null, batch, storage, objectMapper);
+        resumed.loadContext(providers);
+        var preview = resumed.preview("Shop", 1).getFirst();
+        Assertions.assertThat(preview.opposingIBAN()).isEqualTo("NL02");
+        Assertions.assertThat(preview.accountIBAN()).isEqualTo("NL01");
+        Assertions.assertThat(preview.amount()).isEqualTo("123456789.123456789");
+        var staged = Files.readAllBytes(snapshot);
+        Files.delete(snapshot);
+        Assertions.assertThatThrownBy(() -> resumed.process(providers, _ -> "USD", handler))
+                .isInstanceOf(IOException.class);
+        Mockito.verifyNoInteractions(handler);
+        Files.write(snapshot, staged);
+        try (var _ = Mockito.mockStatic(LinkTransactionCommand.class)) {
+            resumed.process(providers, _ -> "USD", handler);
+        }
+        var command = ArgumentCaptor.forClass(CreateTransactionCommand.class);
+        Mockito.verify(handler).handleCreatedEvent(command.capture());
+        Assertions.assertThat(command.getValue().amount()).isEqualTo("123456789.123456789");
+        Assertions.assertThat(command.getValue().currency()).isEqualTo("USD");
+        Assertions.assertThat(command.getValue().date()).isEqualTo("2016-05-31");
+        Mockito.verify(storage).read("input");
+        Mockito.when(batch.getFinished()).thenReturn(new java.util.Date());
+        resumed.cleanupSnapshot();
+        Assertions.assertThat(snapshot).doesNotExist();
+    }
+
+    private record Fixture(StorageService storage, BatchImport batch) {}
+
+    private Fixture setupBatch(Path root) throws IOException {
         var storage = Mockito.mock(StorageService.class);
         Mockito.when(storage.getUploadPath()).thenReturn(root);
         Mockito.when(storage.store(Mockito.any())).thenAnswer(call -> {
@@ -195,49 +255,61 @@ class CSVImportProviderTest extends JpaTestSetup {
                 getClass()
                         .getResourceAsStream("/exporter/configuration/valid-config.json")
                         .readAllBytes());
+        return new Fixture(storage, batch);
+    }
+
+    @Test
+    void separateConflictsAcrossReviewAndPosting(@TempDir Path root) throws IOException {
+        var fixture = setupBatch(root);
+        var storage = fixture.storage();
+        var batch = fixture.batch();
         Files.writeString(
                 root.resolve("input"),
-                "header\n20160531,Shop,NL01,NL02,GT,Bij,123456789.123456789,_,Coffee\n");
+                "header\n"
+                        + "20160531,Shop,NL01,NL01BANK1234567890,GT,Bij,5,_,Coffee\n".repeat(4)
+                        + "20160531,Shop,NL01,nl01 bank1234567890,GT,Bij,6,_,Coffee\n"
+                        + "20160531,Shop,NL01,NL02BANK1111111111,GT,Bij,7,_,Tea\n"
+                        + "20160531,Shop,NL01,,GT,Bij,8,_,No identifier\n"
+                        + "20160531,Other,NL01,NL03BANK2222222222,GT,Bij,9,_,Other\n");
         List<ImporterProvider<?>> providers = List.of(new CSVImportProvider(storage, objectMapper));
-        var handler = Mockito.mock(TransactionCreationHandler.class);
-        var process = new ImportProcess(_ -> 2L, batch, storage);
+        var candidate = Mockito.mock(Account.class);
+        Mockito.when(candidate.getId()).thenReturn(2L);
+        Mockito.when(candidate.getIban()).thenReturn("NL01BANK1234567890");
+        var process = new ImportProcess(_ -> candidate, batch, storage, objectMapper);
         process.loadContext(providers);
         process.completeTask(
                 "configuration",
-                new ProcessConfiguration(createCSVConfiguration(), 1L, false, false));
+                new ProcessConfiguration(createCSVConfiguration(), 1L, false, true));
         process.saveContext();
-        process.process(providers, objectMapper, _ -> "USD", handler);
+        var handler = Mockito.mock(TransactionCreationHandler.class);
+        process.process(providers, _ -> "EUR", handler);
         process.saveContext();
-        process.cleanupSnapshot();
-        var snapshot = root.resolve("batch/transactions.json");
-        Assertions.assertThat(snapshot).exists();
-        Files.delete(root.resolve("input"));
-
-        var resumed = new ImportProcess(_ -> null, batch, storage);
+        var resumed = new ImportProcess(_ -> null, batch, storage, objectMapper);
         resumed.loadContext(providers);
-        var preview = resumed.preview(objectMapper, "Shop", 1).getFirst();
-        Assertions.assertThat(preview.opposingIBAN()).isEqualTo("NL02");
-        Assertions.assertThat(preview.accountIBAN()).isEqualTo("NL01");
-        Assertions.assertThat(preview.amount()).isEqualTo("123456789.123456789");
-        var staged = Files.readAllBytes(snapshot);
-        Files.delete(snapshot);
-        Assertions.assertThatThrownBy(
-                        () -> resumed.process(providers, objectMapper, _ -> "USD", handler))
-                .isInstanceOf(IOException.class);
-        Mockito.verifyNoInteractions(handler);
-        Files.write(snapshot, staged);
-        try (var _ = Mockito.mockStatic(LinkTransactionCommand.class)) {
-            resumed.process(providers, objectMapper, _ -> "USD", handler);
+        var tasks = resumed.computeUserTasks(_ -> "Checking");
+        Assertions.assertThat(tasks).hasSize(4);
+        Assertions.assertThat(resumed.preview(tasks.getFirst().id(), 10)).hasSize(5);
+        Assertions.assertThat(tasks).extracting(task -> task.id()).doesNotHaveDuplicates();
+        Assertions.assertThat(tasks.getFirst().review().affectedTransactions()).isEqualTo(5);
+        Assertions.assertThat(tasks.getFirst().review().examples()).hasSize(3);
+        Assertions.assertThat(tasks.getFirst().review().maskedIdentifier()).isEqualTo("NL••••7890");
+        Assertions.assertThat(tasks.get(2).review().maskedIdentifier()).isNull();
+        try (var synonyms = Mockito.mockStatic(RegisterSynonymCommand.class);
+                var links = Mockito.mockStatic(LinkTransactionCommand.class)) {
+            long id = 10;
+            for (var task : tasks) {
+                var mapping = (AccountMapping) task.properties();
+                resumed.completeTask(task.id(), new AccountMapping(mapping.name(), id++));
+            }
+            synonyms.verifyNoInteractions();
+            resumed.process(providers, _ -> "EUR", handler);
         }
-        var command = ArgumentCaptor.forClass(CreateTransactionCommand.class);
-        Mockito.verify(handler).handleCreatedEvent(command.capture());
-        Assertions.assertThat(command.getValue().amount()).isEqualTo("123456789.123456789");
-        Assertions.assertThat(command.getValue().currency()).isEqualTo("USD");
-        Assertions.assertThat(command.getValue().date()).isEqualTo("2016-05-31");
+        var commands = ArgumentCaptor.forClass(CreateTransactionCommand.class);
+        Mockito.verify(handler, Mockito.times(8)).handleCreatedEvent(commands.capture());
+        Assertions.assertThat(commands.getAllValues())
+                .extracting(CreateTransactionCommand::toAccount)
+                .containsExactly(10L, 10L, 10L, 10L, 10L, 11L, 12L, 13L);
         Mockito.verify(storage).read("input");
-        Mockito.when(batch.getFinished()).thenReturn(new java.util.Date());
-        resumed.cleanupSnapshot();
-        Assertions.assertThat(snapshot).doesNotExist();
     }
 
     @Test

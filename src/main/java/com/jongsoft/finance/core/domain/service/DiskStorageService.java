@@ -16,6 +16,9 @@ import io.micronaut.runtime.event.annotation.EventListener;
 
 import jakarta.inject.Singleton;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +27,8 @@ import java.util.UUID;
 
 @Singleton
 class DiskStorageService implements StorageService {
+
+    private final Logger log = LoggerFactory.getLogger(DiskStorageService.class);
 
     private final SecuritySettings securitySettings;
     private final AuthenticationFacade authenticationFacade;
@@ -81,8 +86,9 @@ class DiskStorageService implements StorageService {
 
             return Control.Option(readResult);
         } catch (IOException e) {
-            throw StatusException.notFound("Cannot locate content for token " + token);
+            return Control.Option();
         } catch (IllegalStateException e) {
+            log.warn("Cannot access file with token {}", token, e);
             throw StatusException.notAuthorized("Cannot access file with token " + token);
         }
     }
@@ -97,6 +103,7 @@ class DiskStorageService implements StorageService {
         try {
             Files.deleteIfExists(uploadRootDirectory.resolve(token));
         } catch (IOException e) {
+            log.warn("Cannot remove file with token {}", token, e);
             throw new IllegalStateException("Cannot locate content for token " + token);
         }
     }

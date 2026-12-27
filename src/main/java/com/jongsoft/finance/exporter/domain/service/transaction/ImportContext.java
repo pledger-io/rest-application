@@ -16,17 +16,12 @@ class ImportContext {
     private ProcessConfiguration configuration;
     private Map<String, Long> accountMapping;
     private Map<String, Integer> transactionCounts = new HashMap<>();
+    // Explicit decisions for these tasks must never create a name-wide synonym.
+    private Map<String, String> restrictedNames = new HashMap<>();
     private ProcessingStage currentStage;
     private boolean pendingUserAction;
     private boolean staged;
-
-    public boolean isStaged() {
-        return staged;
-    }
-
-    public void setStaged(boolean staged) {
-        this.staged = staged;
-    }
+    private boolean groupedByIdentifier;
 
     public ImportContext() {
         accountMapping = new HashMap<>();
@@ -53,9 +48,54 @@ class ImportContext {
         return transactionCounts;
     }
 
-    void recordTransaction(String name, Long accountId) {
-        transactionCounts.merge(name, 1, Integer::sum);
-        addMapping(name, accountId);
+    public void setTransactionCounts(Map<String, Integer> transactionCounts) {
+        this.transactionCounts = transactionCounts;
+    }
+
+    public Map<String, String> getRestrictedNames() {
+        return restrictedNames;
+    }
+
+    public void setRestrictedNames(Map<String, String> restrictedNames) {
+        this.restrictedNames = restrictedNames;
+    }
+
+    public boolean isGroupedByIdentifier() {
+        return groupedByIdentifier;
+    }
+
+    public void setGroupedByIdentifier(boolean groupedByIdentifier) {
+        this.groupedByIdentifier = groupedByIdentifier;
+    }
+
+    public boolean isStaged() {
+        return staged;
+    }
+
+    public void setStaged(boolean staged) {
+        this.staged = staged;
+    }
+
+    void recordGroup(Counterparties.Group group, Long accountId, boolean restricted) {
+        groupedByIdentifier = true;
+        transactionCounts.put(group.id(), group.rows().size());
+        addMapping(group.id(), accountId);
+        if (restricted) {
+            restrictedNames.put(group.id(), group.name());
+        }
+    }
+
+    // A snapshot created before identifier-aware mapping may still have one entry per name.
+    void splitLegacyMappings(Counterparties counterparties) {
+        if (groupedByIdentifier) return;
+        groupedByIdentifier = true;
+        for (var group : counterparties.groups()) {
+            if (group.ambiguous() && !accountMapping.containsKey(group.id())) {
+                accountMapping.remove(group.name());
+                transactionCounts.remove(group.name());
+                recordGroup(group, null, true);
+            }
+        }
     }
 
     ImportSummary summarize(boolean finished) {
@@ -101,6 +141,10 @@ class ImportContext {
 
     public boolean isPendingUserAction() {
         return pendingUserAction;
+    }
+
+    public void setPendingUserAction(boolean pendingUserAction) {
+        this.pendingUserAction = pendingUserAction;
     }
 
     public void addMapping(String accountName, Long accountId) {
