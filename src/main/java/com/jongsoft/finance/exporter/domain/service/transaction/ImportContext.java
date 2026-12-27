@@ -18,35 +18,10 @@ class ImportContext {
     private Map<String, Integer> transactionCounts = new HashMap<>();
     // Explicit decisions for these tasks must never create a name-wide synonym.
     private Map<String, String> restrictedNames = new HashMap<>();
-
-    public Map<String, String> getRestrictedNames() {
-        return restrictedNames;
-    }
-
-    public void setRestrictedNames(Map<String, String> restrictedNames) {
-        this.restrictedNames = restrictedNames;
-    }
-
     private ProcessingStage currentStage;
     private boolean pendingUserAction;
     private boolean staged;
     private boolean groupedByIdentifier;
-
-    public boolean isGroupedByIdentifier() {
-        return groupedByIdentifier;
-    }
-
-    public void setGroupedByIdentifier(boolean groupedByIdentifier) {
-        this.groupedByIdentifier = groupedByIdentifier;
-    }
-
-    public boolean isStaged() {
-        return staged;
-    }
-
-    public void setStaged(boolean staged) {
-        this.staged = staged;
-    }
 
     public ImportContext() {
         accountMapping = new HashMap<>();
@@ -75,6 +50,30 @@ class ImportContext {
 
     public void setTransactionCounts(Map<String, Integer> transactionCounts) {
         this.transactionCounts = transactionCounts;
+    }
+
+    public Map<String, String> getRestrictedNames() {
+        return restrictedNames;
+    }
+
+    public void setRestrictedNames(Map<String, String> restrictedNames) {
+        this.restrictedNames = restrictedNames;
+    }
+
+    public boolean isGroupedByIdentifier() {
+        return groupedByIdentifier;
+    }
+
+    public void setGroupedByIdentifier(boolean groupedByIdentifier) {
+        this.groupedByIdentifier = groupedByIdentifier;
+    }
+
+    public boolean isStaged() {
+        return staged;
+    }
+
+    public void setStaged(boolean staged) {
+        this.staged = staged;
     }
 
     void recordGroup(Counterparties.Group group, Long accountId, boolean restricted) {

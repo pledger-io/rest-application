@@ -300,7 +300,9 @@ public class ImportProcess {
                 var relevantMapping = importContext.getAccountMapping().get(taskId);
                 var restrictedName =
                         importContext.getRestrictedNames().getOrDefault(taskId, taskId);
-                if (relevantMapping != null || !Objects.equals(restrictedName, name)) {
+                if (!importContext.getAccountMapping().containsKey(taskId)
+                        || relevantMapping != null
+                        || !Objects.equals(restrictedName, name)) {
                     throw StatusException.badRequest("Unknown or resolved mapping task.");
                 }
                 if (!importContext.getRestrictedNames().containsKey(taskId)) {
@@ -319,9 +321,20 @@ public class ImportProcess {
 
     private ProcessingStage processAccountMapping(TransactionSnapshot snapshot) {
         for (var group : new Counterparties(snapshot.transactions()).groups()) {
-            Account candidate = group.ambiguous() ? null : accountResolver.apply(group.name());
-            boolean restricted = candidate == null || group.conflictsWith(candidate.getIban());
-            importContext.recordGroup(group, restricted ? null : candidate.getId(), restricted);
+            if (group.ambiguous()) {
+                importContext.recordGroup(group, null, true);
+                continue;
+            }
+
+            Account candidate = accountResolver.apply(group.name());
+            if (candidate == null && importContext.getConfiguration().generateAccounts()) {
+                Account.create(null, group.name(), "EUR", "creditor");
+                candidate = accountResolver.apply(group.name());
+            }
+
+            boolean conflict = candidate != null && group.conflictsWith(candidate.getIban());
+            Long accountId = candidate == null || conflict ? null : candidate.getId();
+            importContext.recordGroup(group, accountId, conflict);
         }
         if (importContext.getAccountMapping().isEmpty()) {
             log.debug("No transactions found, re-starting configuration process.");
@@ -330,26 +343,8 @@ public class ImportProcess {
         }
 
         if (importContext.hasMissingAccounts()) {
-            log.debug("Missing accounts: {}", importContext.getAccountMapping().size());
-            if (importContext.getConfiguration().generateAccounts()) {
-                for (var entry : importContext.getAccountMapping().entrySet()) {
-                    if (entry.getValue() == null) {
-                        continue;
-                    }
-
-                    if (!importContext.getRestrictedNames().containsKey(entry.getKey())) {
-                        Account.create(null, entry.getKey(), "EUR", "creditor");
-                        var created = accountResolver.apply(entry.getKey());
-                        if (created != null)
-                            importContext.addMapping(entry.getKey(), created.getId());
-                    }
-                }
-            }
-
-            if (importContext.hasMissingAccounts()) {
-                importContext.waitForUser();
-                return ProcessingStage.MISSING_ACCOUNT;
-            }
+            importContext.waitForUser();
+            return ProcessingStage.MISSING_ACCOUNT;
         }
 
         log.debug("Account mapping complete, starting import process.");

@@ -157,6 +157,9 @@ class ImporterTest extends RestTestSetup {
         requests.completeBatchTask(batchSlug, "Janssen PA", accountMappings).statusCode(404);
         accountMappings.put("accountId", creditorId);
         requests.completeBatchTask(batchSlug, "wrong-id", accountMappings).statusCode(400);
+        var unknown = new java.util.HashMap<>(accountMappings);
+        unknown.put("name", "Unknown");
+        requests.completeBatchTask(batchSlug, "Unknown", unknown).statusCode(400);
 
         requests.completeBatchTask(batchSlug, "Janssen PA", accountMappings)
             .statusCode(204);
@@ -231,11 +234,13 @@ class ImporterTest extends RestTestSetup {
 
         await().atMost(30, TimeUnit.SECONDS)
             .pollInterval(1, TimeUnit.SECONDS)
-            .until(
-                () ->
-                    requests.fetchBatchJob(batchSlug)
-                        .extract()
-                        .jsonPath()
-                        .get("finished") != null);
+            .untilAsserted(() -> requests.fetchBatchJob(batchSlug)
+                .statusCode(200)
+                .body("status", equalTo("COMPLETED"))
+                .body("finished", notNullValue()));
+
+        requests.searchBankAccounts(0, 10, List.of("creditor"), "Janssen PA")
+            .statusCode(200)
+            .body("content.name", contains("Janssen PA"));
     }
 }
