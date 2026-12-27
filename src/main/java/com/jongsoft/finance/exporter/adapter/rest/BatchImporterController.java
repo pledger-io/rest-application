@@ -4,6 +4,7 @@ import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.exporter.adapter.api.ImportConfigurationProvider;
 import com.jongsoft.finance.exporter.adapter.api.ImportProcesEngine;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
+import com.jongsoft.finance.exporter.domain.model.AccountReview;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
 import com.jongsoft.finance.exporter.domain.model.UserTask;
@@ -120,6 +121,43 @@ class BatchImporterController implements BatchImporterApi, BatchTaskEngineApi {
     }
 
     @Override
+    public AccountReviewResponse getAccountReview(String jobSlug) {
+        var review = importProcessEngine.getAccountReview(jobSlug);
+        var decisions = review.decisions().stream().map(this::convertToDecision).toList();
+        return new AccountReviewResponse(decisions.size(), decisions)
+                .affectedTransactions(review.affectedTransactions());
+    }
+
+    @Override
+    public HttpResponse<Void> resolveAccountReview(ResolveAccountReviewRequest request) {
+        var reference = new AccountReview.Reference(request.getJobSlug(), request.getTaskId());
+        importProcessEngine.resolveAccountReview(reference, request.getAccountId());
+        return HttpResponse.noContent();
+    }
+
+    private MappingDecision convertToDecision(AccountReview.Decision decision) {
+        var tasks = decision.tasks().stream()
+                .map(task -> new MappingReference(task.jobSlug(), task.taskId()))
+                .toList();
+        var review = decision.review();
+        return new MappingDecision(decision.name(), tasks, convertExamples(review))
+                .maskedIdentifier(review.maskedIdentifier())
+                .affectedTransactions(review.affectedTransactions());
+    }
+
+    private List<MappingExample> convertExamples(UserTask.Review review) {
+        return review.examples().stream()
+                .map(example -> new MappingExample(
+                                example.date(),
+                                example.amount(),
+                                example.currency(),
+                                example.targetAccountId(),
+                                example.targetAccountName())
+                        .description(example.description()))
+                .toList();
+    }
+
+    @Override
     public List<@Valid TaskResponse> getTasks(String slug) {
         logger.info("Retrieving tasks for job with slug {}.", slug);
         List<UserTask> tasksForBatch = importProcessEngine.getTasksForBatch(slug);
@@ -131,15 +169,7 @@ class BatchImporterController implements BatchImporterApi, BatchTaskEngineApi {
                         var review = task.review();
                         converted.setMaskedIdentifier(review.maskedIdentifier());
                         converted.setAffectedTransactions(review.affectedTransactions());
-                        converted.setExamples(review.examples().stream()
-                                .map(example -> new MappingExample(
-                                                example.date(),
-                                                example.amount(),
-                                                example.currency(),
-                                                example.targetAccountId(),
-                                                example.targetAccountName())
-                                        .description(example.description()))
-                                .toList());
+                        converted.setExamples(convertExamples(review));
                     }
                     return converted;
                 })

@@ -7,6 +7,7 @@ import com.jongsoft.finance.core.domain.model.ProcessVariable;
 import com.jongsoft.finance.exporter.adapter.api.ImportProcesEngine;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
 import com.jongsoft.finance.exporter.domain.model.AccountMapping;
+import com.jongsoft.finance.exporter.domain.model.AccountReview;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
@@ -18,8 +19,10 @@ import jakarta.inject.Singleton;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 @Singleton
 class ImportProcessEngineImpl implements ImportProcesEngine {
@@ -47,11 +50,41 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
     }
 
     @Override
+    public AccountReview getAccountReview(String jobSlug) {
+        return coordinator.forCurrentOwner(() -> {
+            var batches = Control.Option(jobSlug)
+                    .map(this::ownedBatch)
+                    .map(Stream::of)
+                    .getOrSupply(() ->
+                            importProvider
+                                    .lookup()
+                                    .filter(batch -> batch.getFinished() == null)
+                                    .stream()
+                                    .sorted(Comparator.comparing(BatchImport::getId)));
+
+            List<AccountReview.PendingTask> tasks = batches.map(coordinator::processFor)
+                    .flatMap(e -> reviewTasks(e).stream())
+                    .toList();
+            return AccountReview.combine(tasks);
+        });
+    }
+
+    @Override
+    public void resolveAccountReview(AccountReview.Reference reference, Long accountId) {
+        coordinator.forCurrentOwner(() -> {
+            var process = coordinator.processFor(ownedBatch(reference.jobSlug()));
+            try {
+                var mapping = process.pendingMapping(reference.taskId(), accountId);
+                saveDecision(process, reference.jobSlug(), reference.taskId(), mapping);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Cannot read mapping task", e);
+            }
+        });
+    }
+
+    @Override
     public List<UserTask> getTasksForBatch(String batchSlug) {
-        BatchImport batchImport = importProvider
-                .lookup(batchSlug)
-                .getOrThrow(() ->
-                        StatusException.notFound("Batch with slug " + batchSlug + " not found."));
+        BatchImport batchImport = ownedBatch(batchSlug);
         if (batchImport.getFinished() != null) {
             throw StatusException.gone("Batch is already completed.");
         }
@@ -66,6 +99,11 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
                 .get();
     }
 
+    @Override
+    public void completeTask(String batchSlug, String taskId, ProcessVariable userData) {
+        coordinator.forCurrentOwner(() -> submit(batchSlug, taskId, userData));
+    }
+
     private Account ownedAccount(Long id) {
         if (id == null) throw StatusException.badRequest("Missing account id.");
         return accounts.lookup(id)
@@ -73,16 +111,8 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
                 .getOrThrow(() -> StatusException.notFound("Account not found."));
     }
 
-    @Override
-    public void completeTask(String batchSlug, String taskId, ProcessVariable userData) {
-        coordinator.forCurrentOwner(() -> submit(batchSlug, taskId, userData));
-    }
-
     private void submit(String batchSlug, String taskId, ProcessVariable userData) {
-        BatchImport batchImport = importProvider
-                .lookup(batchSlug)
-                .getOrThrow(() ->
-                        StatusException.notFound("Batch with slug " + batchSlug + " not found."));
+        BatchImport batchImport = ownedBatch(batchSlug);
 
         ImportProcess process = coordinator.processFor(batchImport);
         Control.Try(() -> process.loadContext(importerProviders)).get();
@@ -90,6 +120,26 @@ class ImportProcessEngineImpl implements ImportProcesEngine {
             throw StatusException.badRequest("Batch is not waiting for user tasks.");
         }
 
+        saveDecision(process, batchSlug, taskId, userData);
+    }
+
+    private List<AccountReview.PendingTask> reviewTasks(ImportProcess process) {
+        try {
+            return process.reviewTasks(id -> ownedAccount(id).getName());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read account review", e);
+        }
+    }
+
+    private BatchImport ownedBatch(String slug) {
+        return importProvider
+                .lookup(slug)
+                .getOrThrow(
+                        () -> StatusException.notFound("Batch with slug " + slug + " not found."));
+    }
+
+    private void saveDecision(
+            ImportProcess process, String batchSlug, String taskId, ProcessVariable userData) {
         if (userData instanceof AccountMapping mapping) {
             ownedAccount(mapping.accountId());
         } else if (userData instanceof ProcessConfiguration configuration) {

@@ -779,6 +779,32 @@ public class PledgerRequests {
                 .ifValidationFails();
     }
 
+    public ValidatableResponse fetchAccountReview(String jobSlug) {
+        var request = given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .contentType(ContentType.JSON);
+        if (jobSlug != null) {
+            request.queryParam("jobSlug", jobSlug);
+        }
+        return request.when()
+                .get("/v2/api/batch-importer/account-review")
+                .then()
+                .log()
+                .ifValidationFails();
+    }
+
+    public ValidatableResponse resolveAccountReview(String jobSlug, String taskId, long accountId) {
+        return given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .contentType(ContentType.JSON)
+                .body(Map.of("jobSlug", jobSlug, "taskId", taskId, "accountId", accountId))
+                .when()
+                .post("/v2/api/batch-importer/account-review")
+                .then()
+                .log()
+                .ifValidationFails();
+    }
+
     public ValidatableResponse fetchBatchTasks(String batchSlug) {
         return given(requestSpecification)
                 .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
