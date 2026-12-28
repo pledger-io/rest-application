@@ -9,3 +9,11 @@ properties:
   applyRules: { type: boolean }
   generateAccounts: { type: boolean }
   backlog: { type: integer, format: int64 }
+  checkedAt: { type: string, format: date-time }
+  collectedThrough: { type: string, format: date }
+  availableFrom: { type: string, format: date }
+  gapFrom: { type: string, format: date }
+  gapUntil: { type: string, format: date }
+  nextCheck: { type: string, format: date-time }
+  retryAt: { type: string, format: date-time }
+  collecting: { type: boolean }

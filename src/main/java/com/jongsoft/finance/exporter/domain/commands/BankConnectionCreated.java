@@ -12,7 +12,7 @@ public record BankConnectionCreated(
         implements ApplicationEvent {
 
     public record ConnectionLink(
-            UUID sourceId,
+            String sourceId,
             String maskedNumber,
             LocalDate startDate,
             long accountId,

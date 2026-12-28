@@ -1,6 +1,6 @@
 type: object
 required: [ sourceId, maskedNumber, currency ]
 properties:
-  sourceId: { type: string, format: uuid }
+  sourceId: { type: string }
   maskedNumber: { type: string }
   currency: { type: string }

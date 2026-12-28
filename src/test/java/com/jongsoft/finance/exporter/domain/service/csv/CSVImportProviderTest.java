@@ -536,7 +536,8 @@ class CSVImportProviderTest extends JpaTestSetup {
                 name,
                 null,
                 null,
-                List.of());
+                List.of(),
+                null);
     }
 
     @Test

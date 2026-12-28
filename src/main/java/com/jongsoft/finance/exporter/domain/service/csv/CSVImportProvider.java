@@ -150,6 +150,7 @@ class CSVImportProvider implements ImporterProvider<CSVConfiguration> {
                 columnLocator.apply(ColumnRole.OPPOSING_NAME),
                 columnLocator.apply(ColumnRole.BUDGET),
                 columnLocator.apply(ColumnRole.CATEGORY),
-                List.of());
+                List.of(),
+                null);
     }
 }

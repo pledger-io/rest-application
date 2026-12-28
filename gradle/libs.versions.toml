@@ -35,6 +35,8 @@ ai-langchain-embedding = { module = "dev.langchain4j:langchain4j-embeddings-all-
 
 commons-math = { module = "org.apache.commons:commons-math3", version.ref = "commons-math" }
 
+remote-openbank = { module = "io.open-banking:open-banking-io-client", version = "2.1.0" }
+
 [bundles]
 encryption = ["bouncycastle-bcprov", "bouncycastle-bcpkix", "bcrypt", "totp"]
 jongsoft = ["jongsoft-lang", "jongsoft-xml"]

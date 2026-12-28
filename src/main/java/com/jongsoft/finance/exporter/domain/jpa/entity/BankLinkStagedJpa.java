@@ -4,24 +4,38 @@ import com.jongsoft.finance.core.value.WithId;
 
 import jakarta.persistence.*;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+import java.util.UUID;
+
 @Entity
 @Table(name = "bank_staged_entry")
 public class BankLinkStagedJpa implements WithId {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne
     private BankLinkJpa link;
+
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    private UUID collectionId;
+
+    private Instant collectedAt;
 
     @Column
     private byte[] payload;
 
     protected BankLinkStagedJpa() {}
 
-    private BankLinkStagedJpa(BankLinkJpa link, byte[] payload) {
+    private BankLinkStagedJpa(BankLinkJpa link, UUID collectionId, byte[] payload) {
         this.link = link;
+        this.collectionId = collectionId;
         this.payload = payload;
+        this.collectedAt = Instant.now();
     }
 
     @Override
@@ -33,7 +47,7 @@ public class BankLinkStagedJpa implements WithId {
         return payload;
     }
 
-    public static BankLinkStagedJpa create(BankLinkJpa link, byte[] payload) {
-        return new BankLinkStagedJpa(link, payload);
+    public static BankLinkStagedJpa create(BankLinkJpa link, UUID revision, byte[] payload) {
+        return new BankLinkStagedJpa(link, revision, payload);
     }
 }

@@ -15,12 +15,24 @@ public class BankConnection {
 
     public record Preferences(long accountId, boolean applyRules, boolean generateAccounts) {}
 
+    public record Progress(Instant checkedAt, LocalDate lastCollected) {}
+
     public record Link(
             Long id,
             RemoteBankSource source,
             LocalDate startDate,
             Preferences preferences,
-            long backlog) {
+            long backlog,
+            Progress progress) {
+        public Link(
+                Long id,
+                RemoteBankSource source,
+                LocalDate startDate,
+                Preferences preferences,
+                long backlog) {
+            this(id, source, startDate, preferences, backlog, new Progress(null, null));
+        }
+
         public void validate(Account target) {
             if (target.isRemove()
                     || !target.isManaged()

@@ -2,9 +2,12 @@ package com.jongsoft.finance.exporter.domain.commands;
 
 import com.jongsoft.finance.ApplicationEvent;
 
-public record BankDataStaged(long bankLinkId, byte[] payload) implements ApplicationEvent {
+import java.util.UUID;
 
-    public static void bankDataStaged(long bankLinkId, byte[] payload) {
-        new BankDataStaged(bankLinkId, payload).publish();
+public record BankDataStaged(UUID collectionId, long bankLinkId, byte[] payload)
+        implements ApplicationEvent {
+
+    public static void bankDataStaged(UUID collectionId, long bankLinkId, byte[] payload) {
+        new BankDataStaged(collectionId, bankLinkId, payload).publish();
     }
 }

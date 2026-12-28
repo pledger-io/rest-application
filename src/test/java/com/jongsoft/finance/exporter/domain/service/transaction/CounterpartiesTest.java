@@ -41,6 +41,6 @@ class CounterpartiesTest {
     private TransactionDTO row(long number, String iban) {
         return new TransactionDTO(
                 null, null, number, null, null, null, null, null, iban, "Shop", null, null,
-                List.of());
+                List.of(), null);
     }
 }
