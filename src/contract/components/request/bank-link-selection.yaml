@@ -1,0 +1,8 @@
+type: object
+required: [ sourceId, accountId, startDate ]
+properties:
+  sourceId: { type: string, format: uuid }
+  accountId: { type: integer, format: int64, minimum: 1 }
+  startDate: { type: string, format: date }
+  applyRules: { type: boolean, default: false }
+  generateAccounts: { type: boolean, default: false }

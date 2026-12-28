@@ -19,6 +19,10 @@ public class StatusException extends RuntimeException {
         return localizationMessage;
     }
 
+    public static StatusException unavailable(String message) {
+        return new StatusException(503, message, null);
+    }
+
     public static StatusException conflict(String message) {
         return new StatusException(409, message, null);
     }

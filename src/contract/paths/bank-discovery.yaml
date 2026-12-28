@@ -1,0 +1,16 @@
+get:
+  operationId: discoverBankAccounts
+  tags: [ bank-connection ]
+  summary: Discover masked accounts for the current user
+  responses:
+    "200":
+      description: Discover masked accounts for the current user
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: '#/components/schemas/bank-account-choice' } }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }

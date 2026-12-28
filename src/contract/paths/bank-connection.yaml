@@ -1,0 +1,39 @@
+get:
+  operationId: getBankConnection
+  tags: [ bank-connection ]
+  summary: Inspect linked accounts and waiting entries before disconnecting
+  parameters:
+    - name: connectionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  responses:
+    "200":
+      description: Inspect linked accounts and waiting entries before disconnecting
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/bank-connection-response' }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }
+delete:
+  operationId: disconnectBank
+  tags: [ bank-connection ]
+  summary: Stop local access and discard unprocessed entries without cancelling provider billing
+  parameters:
+    - name: connectionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  responses:
+    "204":
+      description: Stop local access and discard unprocessed entries without cancelling provider billing
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }

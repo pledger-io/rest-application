@@ -1,5 +1,8 @@
 SET FOREIGN_KEY_CHECKS=0;  -- turn off foreign key checks
 
+TRUNCATE TABLE bank_staged_entry;
+TRUNCATE TABLE bank_account_link;
+TRUNCATE TABLE bank_connection;
 TRUNCATE TABLE user_account;
 TRUNCATE TABLE user_roles;
 TRUNCATE TABLE user_account_token;
