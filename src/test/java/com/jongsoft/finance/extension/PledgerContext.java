@@ -20,6 +20,7 @@ import com.jongsoft.finance.core.adapter.api.UserProvider;
 import com.jongsoft.finance.core.domain.model.UserAccount;
 import com.jongsoft.finance.core.value.Periodicity;
 import com.jongsoft.finance.core.value.UserIdentifier;
+import com.jongsoft.finance.exporter.adapter.api.RemoteBankAccess;
 import com.jongsoft.finance.health.domain.commands.ComputeHealth;
 import com.jongsoft.lang.Control;
 
@@ -53,6 +54,7 @@ public class PledgerContext {
                     Control.Try(() -> Files.deleteIfExists(path));
                 });
         });
+
         return this;
     }
 

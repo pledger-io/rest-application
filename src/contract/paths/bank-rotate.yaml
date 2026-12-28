@@ -1,0 +1,21 @@
+post:
+  operationId: rotateBankCredentials
+  tags: [ bank-connection ]
+  summary: Switch to replacement server credentials without renewing consent
+  parameters:
+    - name: connectionId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  responses:
+    "200":
+      description: Switch to replacement server credentials without renewing consent
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/bank-connection-response' }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }

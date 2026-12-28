@@ -15,6 +15,27 @@ final class Counterparties {
 
     record Group(
             String id, String name, String iban, boolean ambiguous, List<TransactionDTO> rows) {
+        Optional<String> accountType() {
+            if (ambiguous || name == null || name.isBlank() || rows.isEmpty()) {
+                return Optional.empty();
+            }
+            var direction = rows.getFirst().type();
+            for (var row : rows) {
+                if (row.type() != direction
+                        || row.amount() == null
+                        || row.amount().signum() == 0
+                        || (!iban.isEmpty() && iban.equals(normalize(row.accountIBAN())))) {
+                    return Optional.empty();
+                }
+            }
+            // The importer normalizes deposits to DEBIT and payments to CREDIT.
+            return switch (direction) {
+                case DEBIT -> Optional.of("debtor");
+                case CREDIT -> Optional.of("creditor");
+                case null, default -> Optional.empty();
+            };
+        }
+
         boolean matches(AccountSynonym synonym) {
             return !ambiguous
                     && !conflictsWith(synonym.sourceIban())

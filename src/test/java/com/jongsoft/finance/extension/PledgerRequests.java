@@ -32,6 +32,13 @@ public class PledgerRequests {
         authenticatedUser = username;
     }
 
+    public RequestSpecification bankConnections() {
+        return given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .contentType(ContentType.JSON)
+                .basePath("/v2/api/bank-connections");
+    }
+
     public ValidatableResponse createBankAccount(Map<String, String> bankAccount) {
         return given(requestSpecification)
                 .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))

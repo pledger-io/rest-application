@@ -379,7 +379,7 @@ class ImporterTest extends RestTestSetup {
                 .body("status", equalTo("COMPLETED"))
                 .body("finished", notNullValue()));
 
-        requests.searchBankAccounts(0, 10, List.of("creditor"), "Janssen PA")
+        requests.searchBankAccounts(0, 10, List.of("debtor"), "Janssen PA")
             .statusCode(200)
             .body("content.name", contains("Janssen PA"));
     }

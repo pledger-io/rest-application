@@ -194,7 +194,7 @@ public class ImportProcess {
         TransactionSnapshot snapshot;
         if (importContext.isStaged() || !Files.notExists(target)) {
             snapshot = readSnapshot();
-            if (!currency.equals(snapshot.currency())) {
+            if (!Objects.equals(currency, snapshot.currency())) {
                 throw new IOException("Target currency changed after staging");
             }
             importContext.setStaged(true);
@@ -243,8 +243,19 @@ public class ImportProcess {
         var relevantProvider = providerFor(importProviders);
 
         var importConfig = relevantProvider.loadConfiguration(batchImport.getConfig());
-        importContext.setConfiguration(new ProcessConfiguration(importConfig, null, false, false));
-        importContext.waitForUser();
+        if (importConfig instanceof ImportPreferences preferences) {
+            var target = accounts.lookup(preferences.accountId())
+                    .getOrThrow(() -> StatusException.badRequest("Unknown import account."));
+            if (!target.isManaged() || target.isRemove()) {
+                throw StatusException.badRequest("Invalid import account.");
+            }
+            importContext.setConfiguration(preferences.configuration());
+            importContext.setCurrentStage(ProcessingStage.ACCOUNT_MAPPING);
+        } else {
+            importContext.setConfiguration(
+                    new ProcessConfiguration(importConfig, null, false, false));
+            importContext.waitForUser();
+        }
         return true;
     }
 
@@ -394,6 +405,8 @@ public class ImportProcess {
         var groups = new Counterparties(snapshot.transactions()).groups();
         var synonyms = accounts.lookupSynonyms(
                 groups.stream().map(Counterparties.Group::name).distinct().toList());
+        boolean generateAccounts =
+                importContext.getConfiguration().generateAccounts() && snapshot.hasKnownCurrency();
         for (var group : groups) {
             if (group.ambiguous()) {
                 importContext.recordGroup(group, null, true);
@@ -409,9 +422,12 @@ public class ImportProcess {
             }
 
             Account candidate = accounts.lookup(group.name()).getOrSupply(() -> null);
-            if (candidate == null && importContext.getConfiguration().generateAccounts()) {
-                Account.create(null, group.name(), "EUR", "creditor");
-                candidate = accounts.lookup(group.name()).getOrSupply(() -> null);
+            if (candidate == null && generateAccounts) {
+                var type = group.accountType();
+                if (type.isPresent()) {
+                    Account.create(null, group.name(), snapshot.currency(), type.get());
+                    candidate = accounts.lookup(group.name()).getOrSupply(() -> null);
+                }
             }
 
             boolean conflict = candidate != null && group.conflictsWith(candidate.getIban());
@@ -419,6 +435,11 @@ public class ImportProcess {
             importContext.recordGroup(group, accountId, conflict);
         }
         if (importContext.getAccountMapping().isEmpty()) {
+            if (importContext.getConfiguration().importerConfiguration()
+                    instanceof ImportPreferences) {
+                batchImport.finish(new Date());
+                return ProcessingStage.COMPLETED;
+            }
             log.debug("No transactions found, re-starting configuration process.");
             importContext.waitForUser();
             return ProcessingStage.CONFIGURATION;

@@ -1,0 +1,44 @@
+get:
+  operationId: listBankConnections
+  tags: [ bank-connection ]
+  summary: List connections for the current user
+  responses:
+    "200":
+      description: List connections for the current user
+      content:
+        application/json:
+          schema: { type: array, items: { $ref: '#/components/schemas/bank-connection-response' } }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }
+post:
+  operationId: createBankConnection
+  tags: [ bank-connection ]
+  summary: Link selected accounts using server-provisioned access
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [ links ]
+          properties:
+            links:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/bank-link-selection' }
+  responses:
+    "201":
+      description: Link selected accounts using server-provisioned access
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/bank-connection-response' }
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }
+    "404": { $ref: '#/components/responses/404' }
+    "409": { description: Account already linked or access changed }
+    "503": { description: Bank access unavailable }

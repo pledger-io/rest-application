@@ -5,6 +5,7 @@ import com.jongsoft.finance.exporter.domain.service.TransactionDTO;
 
 import io.micronaut.serde.annotation.Serdeable;
 
+import java.util.Currency;
 import java.util.List;
 
 @Serdeable
@@ -23,6 +24,15 @@ record TransactionSnapshot(
 
     static String path(BatchImport batch) {
         return batch.getSlug() + "/transactions.json";
+    }
+
+    boolean hasKnownCurrency() {
+        if (currency == null || currency.isBlank()) return false;
+        try {
+            return Currency.getInstance(currency).getDefaultFractionDigits() >= 0;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     boolean isValidFor(BatchImport batch, long accountId) {
