@@ -8,15 +8,17 @@ import com.jongsoft.finance.core.value.WithId;
 import jakarta.persistence.*;
 
 import org.hibernate.annotations.Formula;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.util.UUID;
 
 @Entity
 @Table(name = "bank_account_link")
 public class BankLinkJpa implements WithId {
+
+    @Embeddable
+    public record SyncProgress(Instant checkedAt, LocalDate lastCollected) {}
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -33,15 +35,17 @@ public class BankLinkJpa implements WithId {
     @ManyToOne
     private CurrencyJpa currency;
 
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    private UUID sourceId;
+    private String sourceId;
 
     private String maskedNumber;
     private LocalDate startDate;
     private boolean applyRules;
     private boolean generateAccounts;
 
-    @Formula("(select count(*) from bank_staged_entry s where s.link_id = id)")
+    private SyncProgress progress;
+
+    @Formula(
+            "(select count(*) from bank_staged_entry s where s.link_id = id and s.collection_id is not null)")
     private long backlog;
 
     protected BankLinkJpa() {}
@@ -49,7 +53,7 @@ public class BankLinkJpa implements WithId {
     BankLinkJpa(
             BankConnectionJpa connection,
             UserAccountJpa user,
-            UUID sourceId,
+            String sourceId,
             String maskedNumber,
             AccountJpa target,
             LocalDate startDate,
@@ -83,7 +87,7 @@ public class BankLinkJpa implements WithId {
         return maskedNumber;
     }
 
-    public UUID getSourceId() {
+    public String getSourceId() {
         return sourceId;
     }
 
@@ -99,6 +103,10 @@ public class BankLinkJpa implements WithId {
         return generateAccounts;
     }
 
+    public SyncProgress getProgress() {
+        return progress;
+    }
+
     public long getBacklog() {
         return backlog;
     }
@@ -106,7 +114,7 @@ public class BankLinkJpa implements WithId {
     public static BankLinkJpa create(
             BankConnectionJpa connection,
             AccountJpa account,
-            UUID sourceId,
+            String sourceId,
             String maskedNumber,
             LocalDate startDate,
             boolean generateAccounts,

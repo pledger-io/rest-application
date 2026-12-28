@@ -147,6 +147,8 @@ dependencies {
     implementation(libs.bundles.jongsoft)
     implementation(libs.bundles.parsers)
 
+    implementation(libs.remote.openbank)
+
     // Machine learning dependencies
     implementation(libs.bundles.ai)
     implementation(libs.commons.math)

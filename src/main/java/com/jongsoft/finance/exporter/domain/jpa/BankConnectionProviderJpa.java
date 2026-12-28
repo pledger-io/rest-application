@@ -6,6 +6,7 @@ import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.domain.jpa.entity.BankConnectionJpa;
 import com.jongsoft.finance.exporter.domain.model.BankConnection;
 import com.jongsoft.finance.exporter.domain.model.RemoteBankSource;
+import com.jongsoft.lang.Control;
 import com.jongsoft.lang.control.Optional;
 
 import io.micronaut.transaction.annotation.ReadOnly;
@@ -77,7 +78,11 @@ class BankConnectionProviderJpa implements BankConnectionProvider {
                                         e.getAccount().getId(),
                                         e.isApplyRules(),
                                         e.isGenerateAccounts()),
-                                e.getBacklog()))
+                                e.getBacklog(),
+                                Control.Option(e.getProgress())
+                                        .map(c -> new BankConnection.Progress(
+                                                c.checkedAt(), c.lastCollected()))
+                                        .getOrSupply(() -> null)))
                         .toList());
     }
 }

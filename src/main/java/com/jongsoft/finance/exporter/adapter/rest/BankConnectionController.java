@@ -36,8 +36,9 @@ class BankConnectionController implements BankConnectionApi {
 
     @Override
     public List<BankAccountChoice> discoverBankAccounts() {
-        BankConnectionGrant grant =
-                requireRemoteBankAccess().discover(authenticationFacade.authenticated());
+        BankConnectionGrant grant = requireRemoteBankAccess()
+                .discover(authenticationFacade.authenticated())
+                .forOwner(authenticationFacade.authenticated());
 
         return grant.accounts().stream()
                 .map(source -> new BankAccountChoice(
@@ -48,10 +49,9 @@ class BankConnectionController implements BankConnectionApi {
     @Override
     public HttpResponse<BankConnectionResponse> createBankConnection(
             CreateBankConnectionRequest request) {
-        requireRemoteBankAccess();
-
-        BankConnectionGrant grant =
-                requireRemoteBankAccess().discover(authenticationFacade.authenticated());
+        BankConnectionGrant grant = requireRemoteBankAccess()
+                .discover(authenticationFacade.authenticated())
+                .forOwner(authenticationFacade.authenticated());
         List<BankConnection.Link> bankLinks = new ArrayList<>();
         for (BankLinkSelection requestedLink : request.getLinks()) {
             BankConnection.Link link = new BankConnection.Link(
@@ -136,15 +136,22 @@ class BankConnectionController implements BankConnectionApi {
 
     private BankConnectionResponse response(BankConnection connection) {
         var links = connection.getLinks().stream()
-                .map(link -> new BankLinkResponse(
-                        link.id(),
-                        link.source().maskedNumber(),
-                        link.source().currency(),
-                        link.preferences().accountId(),
-                        link.startDate(),
-                        link.preferences().applyRules(),
-                        link.preferences().generateAccounts(),
-                        link.backlog()))
+                .map(link -> {
+                    var response = new BankLinkResponse(
+                            link.id(),
+                            link.source().maskedNumber(),
+                            link.source().currency(),
+                            link.preferences().accountId(),
+                            link.startDate(),
+                            link.preferences().applyRules(),
+                            link.preferences().generateAccounts(),
+                            link.backlog());
+                    if (link.progress() != null) {
+                        response.setAvailableFrom(link.progress().lastCollected());
+                        response.setCheckedAt(link.progress().checkedAt().atZone(ZoneOffset.UTC));
+                    }
+                    return response;
+                })
                 .toList();
 
         var response = new BankConnectionResponse(

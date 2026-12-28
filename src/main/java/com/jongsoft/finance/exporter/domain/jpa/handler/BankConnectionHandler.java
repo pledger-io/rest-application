@@ -81,7 +81,8 @@ class BankConnectionHandler {
                 .singleResult()
                 .getOrThrow(() -> StatusException.notFound("No bank link found for staged data."));
 
-        BankLinkStagedJpa entity = BankLinkStagedJpa.create(bankLinkJpa, event.payload());
+        BankLinkStagedJpa entity =
+                BankLinkStagedJpa.create(bankLinkJpa, event.collectionId(), event.payload());
         entityManager.persist(entity);
     }
 

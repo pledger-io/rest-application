@@ -10,7 +10,4 @@ public interface RemoteBankAccess {
     BankConnectionGrant renew(String owner, UUID credentialRef);
 
     BankConnectionGrant rotate(String owner, UUID credentialRef);
-
-    /// Idempotently revoke where supported and remove the local credentials.
-    void disconnect(String owner, UUID credentialRef);
 }

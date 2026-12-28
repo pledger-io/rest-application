@@ -23,7 +23,7 @@ public record BankConnectionGrant(
         return this;
     }
 
-    public RemoteBankSource source(UUID id) {
+    public RemoteBankSource source(String id) {
         return accounts.stream()
                 .filter(source -> source.id().equals(id))
                 .findFirst()

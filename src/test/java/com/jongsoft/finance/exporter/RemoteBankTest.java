@@ -40,7 +40,7 @@ class RemoteBankTest extends RestTestSetup {
     void remoteBanksDiscovered(PledgerContext context, PledgerRequests requests) {
         var owner = "bank-enabled@account.local";
         context.withUser(owner);
-        var account = new RemoteBankSource(UUID.randomUUID(), "••••1234", "EUR");
+        var account = new RemoteBankSource("1234", "••••1234", "EUR");
         when(remoteBankAccess.discover(owner))
             .thenReturn(new BankConnectionGrant(owner, UUID.randomUUID(), null, List.of(account)));
 
@@ -64,7 +64,7 @@ class RemoteBankTest extends RestTestSetup {
             .statusCode(200)
             .extract().jsonPath().getInt("content[0].id");
 
-        var source = new RemoteBankSource(UUID.randomUUID(), "••••1234", "EUR");
+        var source = new RemoteBankSource("12334", "••••1234", "EUR");
         var credentialRef = UUID.randomUUID();
         var startDate = LocalDate.now();
         var expiresAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(30, ChronoUnit.DAYS);

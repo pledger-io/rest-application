@@ -33,7 +33,9 @@ public record TransactionDTO(
         // Optional: The category of the transaction
         String category,
         // Optional: The tags of the transaction
-        List<String> tags) {
+        List<String> tags,
+        // Optional: the external id of the transaction
+        String externalId) {
 
     public String previewDescription() {
         if (description == null) return null;
