@@ -1,12 +1,16 @@
 package com.jongsoft.finance.exporter.domain.jpa;
 
 import com.jongsoft.finance.core.domain.AuthenticationFacade;
+import com.jongsoft.finance.core.domain.ResultPage;
 import com.jongsoft.finance.core.domain.jpa.query.ReactiveEntityManager;
 import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.domain.jpa.entity.BankConnectionJpa;
+import com.jongsoft.finance.exporter.domain.jpa.entity.BankLinkStagedJpa;
 import com.jongsoft.finance.exporter.domain.model.BankConnection;
 import com.jongsoft.finance.exporter.domain.model.RemoteBankSource;
+import com.jongsoft.lang.API;
 import com.jongsoft.lang.Control;
+import com.jongsoft.lang.collection.tuple.Pair;
 import com.jongsoft.lang.control.Optional;
 
 import io.micronaut.transaction.annotation.ReadOnly;
@@ -57,6 +61,21 @@ class BankConnectionProviderJpa implements BankConnectionProvider {
                 .fieldEq("id", id)
                 .singleResult()
                 .map(this::toModel);
+    }
+
+    @Override
+    public ResultPage<Pair<Long, byte[]>> findStagedTransactions(
+            long linkedBankAccountId, int skip, int limit) {
+        return entityManager
+                .from(BankLinkStagedJpa.class)
+                .fieldEq("link.id", linkedBankAccountId)
+                .fieldEq("link.user", entityManager.currentUser())
+                .fieldNull("processedAt")
+                .orderBy("collectedAt", true)
+                .limit(limit)
+                .skip(skip)
+                .paged()
+                .map(stagedEntry -> API.Tuple(stagedEntry.getId(), stagedEntry.getPayload()));
     }
 
     private BankConnection toModel(BankConnectionJpa entity) {

@@ -40,7 +40,7 @@ class BankCollectionSchedule {
         this.access = access;
     }
 
-    @Scheduled(cron = "${application.schedules.exporter.collection.cron}")
+    @Scheduled(cron = "${application.schedules.importer.openbank.cron}", scheduler = "importer")
     void execute() {
         for (UserAccount user : users.lookup()) {
             InternalAuthenticationEvent.authenticate(user.getUsername().email());
@@ -49,6 +49,9 @@ class BankCollectionSchedule {
                 if (connection.status() != BankConnectionState.ACTIVE) {
                     continue;
                 }
+
+                // todo: in the future filter based on the type of remote bank connection (only
+                // process OpenBank)
 
                 connection.getLinks().stream()
                         .filter(link -> link.progress().lastCollected().isBefore(LocalDate.now()))

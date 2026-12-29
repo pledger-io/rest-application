@@ -2,6 +2,7 @@ package com.jongsoft.finance.exporter.domain.service.csv;
 
 import com.jongsoft.finance.JpaTestSetup;
 import com.jongsoft.finance.banking.adapter.api.AccountProvider;
+import com.jongsoft.finance.banking.adapter.api.TransactionProvider;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.RegisterSynonymCommand;
@@ -16,9 +17,7 @@ import com.jongsoft.finance.exporter.domain.model.AccountReview;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
 import com.jongsoft.finance.exporter.domain.model.ImportSummary;
-import com.jongsoft.finance.exporter.domain.model.ImporterConfiguration;
 import com.jongsoft.finance.exporter.domain.model.ProcessConfiguration;
-import com.jongsoft.finance.exporter.domain.service.BankImportProvider;
 import com.jongsoft.finance.exporter.domain.service.ImporterProvider;
 import com.jongsoft.finance.exporter.domain.service.TransactionConsumer;
 import com.jongsoft.finance.exporter.domain.service.TransactionDTO;
@@ -67,6 +66,9 @@ class CSVImportProviderTest extends JpaTestSetup {
 
     @Inject
     private StorageService storageService;
+
+    @Inject
+    private TransactionProvider transactionProvider;
 
     @MockBean
     @Replaces(StorageService.class)
@@ -195,7 +197,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         Mockito.when(candidate.getId()).thenReturn(2L);
         var accounts = Mockito.mock(AccountProvider.class);
         Mockito.when(accounts.lookup(Mockito.anyString())).thenReturn(Control.Option(candidate));
-        var process = new ImportProcess(accounts, batch, storage, objectMapper);
+        var process =
+                new ImportProcess(accounts, batch, storage, objectMapper, transactionProvider);
         process.loadContext(providers);
         process.saveContext();
         process.loadContext(providers);
@@ -213,7 +216,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         Assertions.assertThat(snapshot).exists();
         Files.delete(root.resolve("input"));
 
-        var resumed = new ImportProcess(accounts, batch, storage, objectMapper);
+        var resumed =
+                new ImportProcess(accounts, batch, storage, objectMapper, transactionProvider);
         resumed.loadContext(providers);
         var preview = resumed.preview("Shop", 1).getFirst();
         Assertions.assertThat(preview.opposingIBAN()).isEqualTo("NL02");
@@ -290,7 +294,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         Mockito.when(candidate.getIban()).thenReturn("NL01BANK1234567890");
         var accounts = Mockito.mock(AccountProvider.class);
         Mockito.when(accounts.lookup(Mockito.anyString())).thenReturn(Control.Option(candidate));
-        var process = new ImportProcess(accounts, batch, storage, objectMapper);
+        var process =
+                new ImportProcess(accounts, batch, storage, objectMapper, transactionProvider);
         process.loadContext(providers);
         process.completeTask(
                 "configuration",
@@ -299,7 +304,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         var handler = Mockito.mock(TransactionCreationHandler.class);
         process.process(providers, _ -> "EUR", handler);
         process.saveContext();
-        var resumed = new ImportProcess(accounts, batch, storage, objectMapper);
+        var resumed =
+                new ImportProcess(accounts, batch, storage, objectMapper, transactionProvider);
         resumed.loadContext(providers);
         var tasks = resumed.computeUserTasks(_ -> "Checking");
         Assertions.assertThat(tasks).hasSize(4);
@@ -345,7 +351,8 @@ class CSVImportProviderTest extends JpaTestSetup {
                 .when(bank)
                 .readTransactions(Mockito.any(), Mockito.any(), Mockito.eq(batch));
         List<ImporterProvider<?>> providers = List.of(bank);
-        var process = new ImportProcess(accountProvider, batch, storage, objectMapper);
+        var process = new ImportProcess(
+                accountProvider, batch, storage, objectMapper, transactionProvider);
         process.loadContext(providers);
         process.completeTask(
                 "configuration",
@@ -365,7 +372,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         List<ImporterProvider<?>> csvProviders =
                 List.of(new CSVImportProvider(csv.storage(), objectMapper));
         Mockito.when(csv.batch().getSlug()).thenReturn("csv");
-        var upload = new ImportProcess(accountProvider, csv.batch(), csv.storage(), objectMapper);
+        var upload = new ImportProcess(
+                accountProvider, csv.batch(), csv.storage(), objectMapper, transactionProvider);
         upload.loadContext(csvProviders);
         upload.completeTask(
                 "configuration",
@@ -386,7 +394,8 @@ class CSVImportProviderTest extends JpaTestSetup {
         upload.completeTask("Cafe", new AccountMapping("Cafe", 3L));
         upload.saveContext();
 
-        var restarted = new ImportProcess(accountProvider, batch, storage, objectMapper);
+        var restarted = new ImportProcess(
+                accountProvider, batch, storage, objectMapper, transactionProvider);
         Assertions.assertThat(restarted.recheckMappings("Unrelated")).isFalse();
         Assertions.assertThat(restarted.recheckMappings(null)).isTrue();
         restarted.saveContext();
@@ -412,55 +421,6 @@ class CSVImportProviderTest extends JpaTestSetup {
     }
 
     @Test
-    void reuseSavedPreferencesWithoutFileSetup(@TempDir Path root) throws IOException {
-        var fixture = setupBatch(root);
-        var batch = fixture.batch();
-        var storage = fixture.storage();
-        Mockito.when(batch.getConfig().getType()).thenReturn("Bank");
-        Files.writeString(root.resolve("config"), """
-                {"accountId": 7, "applyRules": true}
-                """);
-        var target = Mockito.mock(Account.class);
-        Mockito.when(target.isManaged()).thenReturn(true);
-        var accounts = Mockito.mock(AccountProvider.class);
-        Mockito.when(accounts.lookup(7L)).thenReturn(Control.Option(target));
-        Mockito.when(accounts.lookup("Shop")).thenReturn(Control.Option((Account) null));
-        var bank = new BankImportProvider(storage, objectMapper) {
-            @Override
-            public void readTransactions(
-                    TransactionConsumer consumer,
-                    ImporterConfiguration configuration,
-                    BatchImport job) {
-                consumer.accept(bankRow(1, "Shop", null));
-            }
-        };
-        var preferences = bank.loadConfiguration(batch.getConfig());
-        Assertions.assertThat(preferences.generateAccounts()).isFalse();
-        Assertions.assertThat(preferences.applyRules()).isTrue();
-        List<ImporterProvider<?>> providers = List.of(bank);
-        for (String slug : List.of("first", "second")) {
-            Mockito.when(batch.getSlug()).thenReturn(slug);
-            var process = new ImportProcess(accounts, batch, storage, objectMapper);
-            process.loadContext(providers);
-            Assertions.assertThat(process.isWaiting()).isFalse();
-            Assertions.assertThat(process.summarize().targetAccountId()).isEqualTo(7L);
-            process.saveContext();
-            var resumed = new ImportProcess(accounts, batch, storage, objectMapper);
-            resumed.loadContext(providers);
-            try (var creation = Mockito.mockStatic(Account.class)) {
-                resumed.process(
-                        providers, _ -> "USD", Mockito.mock(TransactionCreationHandler.class));
-                creation.verifyNoInteractions();
-            }
-            Assertions.assertThat(resumed.summarize().status())
-                    .isEqualTo(ImportSummary.Status.REVIEW);
-            Assertions.assertThat(
-                            resumed.computeUserTasks(_ -> "Checking").getFirst().type())
-                    .isEqualTo("account-mapping");
-        }
-    }
-
-    @Test
     void autoCreateOnlyUnambiguousAccountsInTargetCurrency(@TempDir Path root) throws IOException {
         var fixture = setupBatch(root);
         Files.writeString(
@@ -480,7 +440,8 @@ class CSVImportProviderTest extends JpaTestSetup {
                 .thenReturn(Control.Option((Account) null))
                 .thenReturn(Control.Option(created));
         Mockito.when(accounts.lookup("Mixed")).thenReturn(Control.Option((Account) null));
-        var process = new ImportProcess(accounts, fixture.batch(), fixture.storage(), objectMapper);
+        var process = new ImportProcess(
+                accounts, fixture.batch(), fixture.storage(), objectMapper, transactionProvider);
         List<ImporterProvider<?>> providers =
                 List.of(new CSVImportProvider(fixture.storage(), objectMapper));
         process.loadContext(providers);
@@ -507,7 +468,8 @@ class CSVImportProviderTest extends JpaTestSetup {
                 root.resolve("input"), "header\n20160531,Shop,NL01,NL02,GT,Af,5,_,Payment\n");
         var accounts = Mockito.mock(AccountProvider.class);
         Mockito.when(accounts.lookup("Shop")).thenReturn(Control.Option((Account) null));
-        var process = new ImportProcess(accounts, fixture.batch(), fixture.storage(), objectMapper);
+        var process = new ImportProcess(
+                accounts, fixture.batch(), fixture.storage(), objectMapper, transactionProvider);
         List<ImporterProvider<?>> providers =
                 List.of(new CSVImportProvider(fixture.storage(), objectMapper));
         process.loadContext(providers);

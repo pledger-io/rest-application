@@ -26,6 +26,8 @@ public class BankLinkStagedJpa implements WithId {
 
     private Instant collectedAt;
 
+    private Instant processedAt;
+
     @Column
     private byte[] payload;
 

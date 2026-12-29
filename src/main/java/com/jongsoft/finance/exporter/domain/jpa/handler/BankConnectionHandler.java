@@ -3,10 +3,7 @@ package com.jongsoft.finance.exporter.domain.jpa.handler;
 import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.banking.domain.jpa.entity.AccountJpa;
 import com.jongsoft.finance.core.domain.jpa.query.ReactiveEntityManager;
-import com.jongsoft.finance.exporter.domain.commands.BankConnectionCreated;
-import com.jongsoft.finance.exporter.domain.commands.BankConnectionPurged;
-import com.jongsoft.finance.exporter.domain.commands.BankConnectionUpdated;
-import com.jongsoft.finance.exporter.domain.commands.BankDataStaged;
+import com.jongsoft.finance.exporter.domain.commands.*;
 import com.jongsoft.finance.exporter.domain.jpa.entity.BankConnectionEnded;
 import com.jongsoft.finance.exporter.domain.jpa.entity.BankConnectionJpa;
 import com.jongsoft.finance.exporter.domain.jpa.entity.BankLinkJpa;
@@ -19,6 +16,8 @@ import jakarta.transaction.Transactional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.time.Instant;
 
 @Singleton
 @Transactional
@@ -84,6 +83,18 @@ class BankConnectionHandler {
         BankLinkStagedJpa entity =
                 BankLinkStagedJpa.create(bankLinkJpa, event.collectionId(), event.payload());
         entityManager.persist(entity);
+    }
+
+    @EventListener
+    void handleBankDataUnstaged(UnstageBankData event) {
+        logger.info("[{}] - Unstaging bank data", event.bankStageId());
+
+        entityManager
+                .update(BankLinkStagedJpa.class)
+                .fieldEq("id", event.bankStageId())
+                .fieldEq("link.user", entityManager.currentUser())
+                .set("processedAt", Instant.now())
+                .execute();
     }
 
     @EventListener

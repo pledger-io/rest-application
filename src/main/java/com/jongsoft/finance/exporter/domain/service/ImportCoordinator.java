@@ -1,6 +1,7 @@
 package com.jongsoft.finance.exporter.domain.service;
 
 import com.jongsoft.finance.banking.adapter.api.AccountProvider;
+import com.jongsoft.finance.banking.adapter.api.TransactionProvider;
 import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.domain.AuthenticationFacade;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
@@ -28,16 +29,19 @@ class ImportCoordinator {
     private final AccountProvider accounts;
     private final StorageService storage;
     private final ObjectMapper mapper;
+    private final TransactionProvider transactionProvider;
 
     ImportCoordinator(
             AuthenticationFacade authentication,
             AccountProvider accounts,
             StorageService storage,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            TransactionProvider transactionProvider) {
         this.authentication = authentication;
         this.accounts = accounts;
         this.storage = storage;
         this.mapper = mapper;
+        this.transactionProvider = transactionProvider;
     }
 
     void forCurrentOwner(Runnable action) {
@@ -55,7 +59,7 @@ class ImportCoordinator {
     }
 
     ImportProcess processFor(BatchImport batch) {
-        return new ImportProcess(accounts, batch, storage, mapper);
+        return new ImportProcess(accounts, batch, storage, mapper, transactionProvider);
     }
 
     void recheck(ImportProcess process, String name) {
