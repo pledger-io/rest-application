@@ -16,4 +16,7 @@ public interface ImporterProvider<T extends ImporterConfiguration> {
     default String getImporterType() {
         return this.getClass().getSimpleName();
     }
+
+    default void transactionsProcessed() {}
+    ;
 }

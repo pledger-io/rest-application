@@ -170,6 +170,7 @@ public class TransactionProviderJpa implements TransactionProvider {
                 .joinFetch("transactions")
                 .joinFetch("currency")
                 .joinFetch("tags")
+                .fieldEq("date", date)
                 .fieldEq("user.username", authenticationFacade.authenticated())
                 .whereExists(fromQuery -> fromQuery
                         .from("transactions")

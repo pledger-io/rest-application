@@ -2,11 +2,14 @@ package com.jongsoft.finance.exporter.domain.service.transaction;
 
 import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.banking.adapter.api.AccountProvider;
+import com.jongsoft.finance.banking.adapter.api.TransactionProvider;
 import com.jongsoft.finance.banking.domain.commands.CreateTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.LinkTransactionCommand;
 import com.jongsoft.finance.banking.domain.commands.RegisterSynonymCommand;
 import com.jongsoft.finance.banking.domain.model.Account;
+import com.jongsoft.finance.banking.domain.model.EntityRef;
 import com.jongsoft.finance.banking.domain.model.TransactionCreationHandler;
+import com.jongsoft.finance.banking.types.FailureCode;
 import com.jongsoft.finance.banking.types.TransactionLinkType;
 import com.jongsoft.finance.core.adapter.api.StorageService;
 import com.jongsoft.finance.core.domain.model.ProcessVariable;
@@ -44,15 +47,19 @@ public class ImportProcess {
     private final StorageService storageService;
     private final ObjectMapper objectMapper;
 
+    private final TransactionProvider transactionProvider;
+
     public ImportProcess(
             AccountProvider accounts,
             BatchImport batchImport,
             StorageService storageService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            TransactionProvider transactionProvider) {
         this.accounts = accounts;
         this.batchImport = batchImport;
         this.storageService = storageService;
         this.objectMapper = objectMapper;
+        this.transactionProvider = transactionProvider;
     }
 
     private ImportContext readContext() throws IOException {
@@ -223,6 +230,7 @@ public class ImportProcess {
                     throw e;
                 }
                 importContext.setStaged(true);
+                relevantProvider.transactionsProcessed();
             }
         }
 
@@ -465,12 +473,20 @@ public class ImportProcess {
         Consumer<TransactionDTO> importJob = transaction -> {
             long accountId = importContext.locateAccount(counterparties.taskId(transaction));
 
+            boolean noSimilarTransactions = transactionProvider
+                    .similar(
+                            new EntityRef(importContext.getConfiguration().accountId()),
+                            new EntityRef(accountId),
+                            transaction.amount().doubleValue(),
+                            transaction.transactionDate())
+                    .isEmpty();
+
             var transactionId =
                     transactionCreationHandler.handleCreatedEvent(new CreateTransactionCommand(
                             transaction.transactionDate(),
                             transaction.description(),
                             transaction.type(),
-                            null,
+                            noSimilarTransactions ? null : FailureCode.POSSIBLE_DUPLICATE,
                             snapshot.currency(),
                             importContext.getConfiguration().accountId(),
                             accountId,

@@ -28,4 +28,6 @@ public interface ImportProvider {
     Optional<BatchImport> lookup(String slug);
 
     ResultPage<BatchImport> lookup(FilterCommand filter);
+
+    Sequence<BatchImport> lookupActiveForConfig(long batchImportConfigId);
 }

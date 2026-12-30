@@ -1,33 +1,50 @@
 package com.jongsoft.finance.exporter;
 
 import com.jongsoft.finance.RestTestSetup;
+import com.jongsoft.finance.banking.types.TransactionType;
+import com.jongsoft.finance.core.domain.commands.InternalAuthenticationEvent;
 import com.jongsoft.finance.exporter.adapter.api.RemoteBankAccess;
+import com.jongsoft.finance.exporter.domain.commands.BankDataStaged;
+import com.jongsoft.finance.exporter.domain.commands.ProcessBankData;
 import com.jongsoft.finance.exporter.domain.model.BankConnectionGrant;
 import com.jongsoft.finance.exporter.domain.model.RemoteBankSource;
+import com.jongsoft.finance.exporter.domain.service.TransactionDTO;
 import com.jongsoft.finance.extension.PledgerContext;
 import com.jongsoft.finance.extension.PledgerRequests;
+import io.micronaut.context.annotation.Property;
 import io.micronaut.context.annotation.Replaces;
+import io.micronaut.serde.ObjectMapper;
 import io.micronaut.test.annotation.MockBean;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
+import static com.jongsoft.finance.extension.fixtures.RemoteBankingFixture.createBankConnectionGrant;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @DisplayName("Regression - Remote bank synchronization")
+@Property(name = "application.schedules.importer.import-runs.cron", value = "0 0 0 1 1 *")
 class RemoteBankTest extends RestTestSetup {
 
     @Inject
     RemoteBankAccess remoteBankAccess;
+
+    @Inject
+    ObjectMapper objectMapper;
 
     @MockBean
     @Replaces(RemoteBankAccess.class)
@@ -121,5 +138,231 @@ class RemoteBankTest extends RestTestSetup {
             .then()
             .statusCode(200)
             .body("status", equalTo("REVOKED"));
+    }
+
+    @Test
+    @DisplayName("A waiting link does not block automatic posting on another link")
+    void independentLinks(PledgerContext context, PledgerRequests requests) throws IOException {
+        var owner = "bank-independent@account.local";
+        LocalDate today = LocalDate.now();
+        context.withUser(owner)
+            .withBankAccount("First", "EUR", "default")
+            .withBankAccount("Second", "EUR", "default")
+            .withDebtor("Employer", "EUR");
+        requests.authenticate(owner);
+
+        long employerAccountId = requests.searchBankAccounts(0, 1, List.of("debtor"), "Employer")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+
+        long firstAccountId = requests.searchBankAccounts(0, 1, List.of("default"), "First")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+
+        String sourceId = UUID.randomUUID().toString();
+        when(remoteBankAccess.discover(owner))
+            .thenReturn(createBankConnectionGrant(owner, sourceId));
+
+        long remoteLinkId = requests.createBankConnection(sourceId, firstAccountId, today, false)
+            .statusCode(201)
+            .extract()
+            .jsonPath().getLong("links[0].id");
+
+        stage(owner, remoteLinkId, "Unknown", 1);
+
+        long secondAccountId = requests.searchBankAccounts(0, 1, List.of("default"), "Second")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+        String secondSourceId = UUID.randomUUID().toString();
+        when(remoteBankAccess.discover(owner))
+            .thenReturn(createBankConnectionGrant(owner, secondSourceId));
+
+        long remoteLinkId2 = requests.createBankConnection(secondSourceId, secondAccountId, today, true)
+            .statusCode(201)
+            .extract()
+            .jsonPath().getLong("links[0].id");
+
+        stage(owner,remoteLinkId2, "Automatic", 2);
+
+        ProcessBankData.processBankData();
+        ProcessBankData.processBankData();
+
+        requests.fetchBatchJobs()
+            .statusCode(200)
+            .body("content", hasSize(2));
+
+        await().atMost(30, TimeUnit.SECONDS)
+            .untilAsserted(() -> requests.searchTransactionsForAccounts(
+                    0, 10, today.minusDays(1), today.plusDays(1), List.of(secondAccountId))
+                .statusCode(200)
+                .body("content", hasSize(2)));
+
+        requests.searchTransactionsForAccounts(
+                0, 10, today.minusDays(1), today.plusDays(1), List.of(firstAccountId))
+            .statusCode(200)
+            .body("content", empty());
+
+        String pendingJobSlug = requests.fetchBatchJobs()
+            .statusCode(200)
+            .body("content.findAll { it.finished == null }", hasSize(1))
+            .extract()
+            .jsonPath()
+            .getString("content.find { it.finished == null }.slug");
+
+        await().atMost(30, TimeUnit.SECONDS)
+            .untilAsserted(() -> requests.fetchBatchJob(pendingJobSlug)
+                .statusCode(200)
+                .body("status", equalTo("REVIEW"))
+                .body("pendingDecisions", equalTo(1))
+                .body("affectedTransactions", equalTo(1)));
+
+        requests.resolveAccountReview(pendingJobSlug, "Unknown", employerAccountId)
+            .statusCode(204);
+
+        await().atMost(30, TimeUnit.SECONDS)
+            .untilAsserted(() -> requests.fetchBatchJob(pendingJobSlug)
+                .statusCode(200)
+                .body("status", equalTo("COMPLETED")));
+    }
+
+    @Test
+    @DisplayName("Disconnecting before the scheduled run prevents a new import")
+    void skipDisconnectedLink(PledgerContext context, PledgerRequests requests) throws IOException {
+        var owner = "bank-disconnected@account.local";
+        context.withUser(owner)
+            .withBankAccount("Checking", "EUR", "default");
+        requests.authenticate(owner);
+
+        long checkingAccountId = requests.searchBankAccounts(0, 1, List.of("default"), "Checking")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+
+        String sourceId = UUID.randomUUID().toString();
+        when(remoteBankAccess.discover(owner))
+            .thenReturn(createBankConnectionGrant(owner, sourceId));
+
+        var createJsonPath = requests.createBankConnection(sourceId, checkingAccountId, LocalDate.now(), true)
+            .statusCode(201)
+            .extract()
+            .jsonPath();
+        long remoteLinkId = createJsonPath.getLong("links[0].id");
+        long connectionId = createJsonPath.getLong("id");
+
+        stage(owner, remoteLinkId, "Payroll", 1);
+
+        requests.removeBankConnection(connectionId)
+            .statusCode(204);
+
+        ProcessBankData.processBankData();
+        ProcessBankData.processBankData();
+
+        requests.fetchBatchJobs().statusCode(200).body("content", empty());
+        requests.searchTransactionsForAccounts(
+                0, 10, LocalDate.now().minusDays(1), LocalDate.now().plusDays(1), List.of(checkingAccountId))
+            .statusCode(200)
+            .body("content", empty());
+    }
+
+    @Test
+    @DisplayName("Include the last partial page and skip processed rows on the next run")
+    void importAcrossPages(PledgerContext context, PledgerRequests requests) throws IOException {
+        var owner = "bank-pages@account.local";
+        context.withUser(owner)
+            .withBankAccount("Checking", "EUR", "default")
+            .withDebtor("Employer", "EUR");
+        requests.authenticate(owner);
+
+        long checkingAccountId = requests.searchBankAccounts(0, 1, List.of("default"), "Checking")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+        long employerAccountId = requests.searchBankAccounts(0, 1, List.of("debtor"), "Employer")
+            .statusCode(200)
+            .extract()
+            .jsonPath()
+            .getLong("content[0].id");
+
+        String sourceId = UUID.randomUUID().toString();
+        when(remoteBankAccess.discover(owner))
+            .thenReturn(createBankConnectionGrant(owner, sourceId));
+
+        var createJsonPath = requests.createBankConnection(sourceId, checkingAccountId, LocalDate.now(), false)
+            .statusCode(201)
+            .extract()
+            .jsonPath();
+        long remoteLinkId = createJsonPath.getLong("links[0].id");
+
+        stage(owner, remoteLinkId, "Payroll", 51);
+
+        ProcessBankData.processBankData();
+        ProcessBankData.processBankData();
+
+        String pendingJobSlug = requests.fetchBatchJobs()
+            .statusCode(200)
+            .body("content.findAll { it.finished == null }", hasSize(1))
+            .extract()
+            .jsonPath()
+            .getString("content.find { it.finished == null }.slug");
+
+        await().atMost(30, TimeUnit.SECONDS)
+            .untilAsserted(() -> requests.fetchBatchJob(pendingJobSlug)
+                .statusCode(200)
+                .body("status", equalTo("REVIEW"))
+                .body("pendingDecisions", equalTo(1))
+                .body("affectedTransactions", equalTo(51)));
+
+        requests.resolveAccountReview(pendingJobSlug, "Payroll", employerAccountId)
+            .statusCode(204);
+
+        await().atMost(30, TimeUnit.SECONDS)
+            .untilAsserted(() -> requests.fetchBatchJob(pendingJobSlug)
+                .statusCode(200)
+                .body("status", equalTo("COMPLETED")));
+
+        ProcessBankData.processBankData();
+
+        requests.fetchBatchJobs()
+            .statusCode(200)
+            .body("content", hasSize(1));
+
+        var payments =
+            IntStream.rangeClosed(1, 51).mapToObj(i -> "Payment " + i).toArray(String[]::new);
+        requests.searchTransactionsForAccounts(
+                0, 100, LocalDate.now().minusDays(1), LocalDate.now().plusDays(1), List.of(checkingAccountId))
+            .statusCode(200)
+            .body("content.description", containsInAnyOrder(payments));
+    }
+
+    private void stage(String owner, long link, String name, int count) throws IOException {
+        LocalDate today = LocalDate.now();
+        InternalAuthenticationEvent.authenticate(owner);
+        var collection = UUID.randomUUID();
+        for (int i = 1; i <= count; i++) {
+            var row = new TransactionDTO(
+                BigDecimal.valueOf(i),
+                null,
+                i,
+                TransactionType.DEBIT,
+                "Payment " + i,
+                today,
+                today,
+                today,
+                null,
+                name,
+                null,
+                null,
+                List.of(),
+                UUID.randomUUID().toString());
+            BankDataStaged.bankDataStaged(collection, link, objectMapper.writeValueAsBytes(row));
+        }
     }
 }

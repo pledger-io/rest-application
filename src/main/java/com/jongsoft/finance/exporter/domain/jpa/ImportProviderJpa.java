@@ -93,6 +93,21 @@ public class ImportProviderJpa implements ImportProvider, LinkableProvider<Batch
     }
 
     @Override
+    public Sequence<BatchImport> lookupActiveForConfig(long batchImportConfigId) {
+        log.trace("Looking up importer jobs based on configuration {}.", batchImportConfigId);
+
+        return entityManager
+                .from(ImportJpa.class)
+                .fieldNull("finished")
+                .fieldEq("archived", false)
+                .fieldEq("config.id", batchImportConfigId)
+                .fieldEq("user.username", authenticationFacade.authenticated())
+                .stream()
+                .map(mapper::toModel)
+                .collect(ReactiveEntityManager.sequenceCollector());
+    }
+
+    @Override
     public String typeOf() {
         return TransactionLinkType.IMPORT.name();
     }

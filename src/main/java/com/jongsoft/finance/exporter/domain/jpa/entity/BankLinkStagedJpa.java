@@ -26,6 +26,8 @@ public class BankLinkStagedJpa implements WithId {
 
     private Instant collectedAt;
 
+    private Instant processedAt;
+
     @Column
     private byte[] payload;
 
@@ -36,6 +38,13 @@ public class BankLinkStagedJpa implements WithId {
         this.collectionId = collectionId;
         this.payload = payload;
         this.collectedAt = Instant.now();
+    }
+
+    @PrePersist
+    void preCreate() {
+        if (collectedAt == null) {
+            collectedAt = Instant.now();
+        }
     }
 
     @Override
