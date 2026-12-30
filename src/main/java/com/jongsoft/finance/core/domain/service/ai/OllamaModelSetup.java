@@ -42,7 +42,8 @@ class OllamaModelSetup {
                 .modelName(configuration.getOllama().getModel())
                 .baseUrl(configuration.getOllama().getUri())
                 .temperature(configuration.getTemperature())
-                .timeout(Duration.ofSeconds(45))
+                .timeout(Duration.ofSeconds(30))
+                .maxRetries(2)
                 .build();
     }
 
@@ -51,6 +52,7 @@ class OllamaModelSetup {
         return OllamaEmbeddingModel.builder()
                 .baseUrl(configuration.getOllama().getUri())
                 .modelName(configuration.getOllama().getEmbeddingModel())
+                .timeout(Duration.ofSeconds(30))
                 .build();
     }
 }

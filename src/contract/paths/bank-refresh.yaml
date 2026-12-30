@@ -1,0 +1,18 @@
+post:
+  operationId: refreshBankData
+  tags: [ bank-connection ]
+  summary: Force the import job to run for all connected accounts
+  responses:
+    "200":
+      description: The import job has been triggered
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ status ]
+            properties:
+              status:
+                type: string
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }
+    "403": { $ref: '#/components/responses/403' }

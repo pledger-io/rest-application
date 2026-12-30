@@ -1,9 +1,8 @@
 package com.jongsoft.finance.exporter.domain.model;
 
-import com.jongsoft.finance.StatusException;
-import com.jongsoft.finance.banking.domain.model.Account;
 import com.jongsoft.finance.exporter.domain.commands.BankConnectionCreated;
 import com.jongsoft.finance.exporter.domain.commands.BankConnectionUpdated;
+import com.jongsoft.finance.exporter.domain.commands.BankLinkUpdate;
 import com.jongsoft.finance.exporter.types.BankConnectionState;
 
 import java.time.Instant;
@@ -33,13 +32,8 @@ public class BankConnection {
             this(id, source, startDate, preferences, backlog, new Progress(null, null));
         }
 
-        public void validate(Account target) {
-            if (target.isRemove()
-                    || !target.isManaged()
-                    || !source.currency().equals(target.getCurrency())) {
-                throw StatusException.badRequest(
-                        "Select an active managed account in the same currency.");
-            }
+        public void update(LocalDate lastCollected) {
+            BankLinkUpdate.bankLinkUpdate(id, lastCollected);
         }
     }
 

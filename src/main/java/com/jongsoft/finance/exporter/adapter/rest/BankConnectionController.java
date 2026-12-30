@@ -4,6 +4,8 @@ import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.core.domain.AuthenticationFacade;
 import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.adapter.api.RemoteBankAccess;
+import com.jongsoft.finance.exporter.domain.commands.FetchBankData;
+import com.jongsoft.finance.exporter.domain.commands.ProcessBankData;
 import com.jongsoft.finance.exporter.domain.model.BankConnection;
 import com.jongsoft.finance.exporter.domain.model.BankConnectionGrant;
 import com.jongsoft.finance.exporter.types.BankConnectionState;
@@ -13,7 +15,12 @@ import com.jongsoft.finance.rest.model.*;
 import io.micronaut.context.BeanProvider;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.multipart.CompletedFileUpload;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +28,7 @@ import java.util.List;
 @Controller
 class BankConnectionController implements BankConnectionApi {
 
+    private final Logger logger;
     private final AuthenticationFacade authenticationFacade;
     private final BeanProvider<RemoteBankAccess> remoteBankAccess;
     private final BankConnectionProvider bankConnectionProvider;
@@ -32,10 +40,12 @@ class BankConnectionController implements BankConnectionApi {
         this.authenticationFacade = authenticationFacade;
         this.remoteBankAccess = remoteBankAccess;
         this.bankConnectionProvider = bankConnectionProvider;
+        logger = LoggerFactory.getLogger(BankConnectionController.class);
     }
 
     @Override
     public List<BankAccountChoice> discoverBankAccounts() {
+        logger.info("Discovering bank accounts");
         BankConnectionGrant grant = requireRemoteBankAccess()
                 .discover(authenticationFacade.authenticated())
                 .forOwner(authenticationFacade.authenticated());
@@ -44,6 +54,36 @@ class BankConnectionController implements BankConnectionApi {
                 .map(source -> new BankAccountChoice(
                         source.id(), source.maskedNumber(), source.currency()))
                 .toList();
+    }
+
+    @Override
+    public HttpResponse<RefreshBankData200Response> setupBankConnection(
+            String remoteBankType, CompletedFileUpload upload) {
+        logger.info("Setting up bank connection for remote bank type {}", remoteBankType);
+
+        try {
+            requireRemoteBankAccess()
+                    .setup(authenticationFacade.authenticated(), upload.getBytes());
+
+            return HttpResponse.created(new RefreshBankData200Response("success"));
+        } catch (IOException e) {
+            logger.error("Failed to setup bank connection", e);
+            return HttpResponse.serverError();
+        }
+    }
+
+    @Override
+    public RefreshBankData200Response refreshBankData() {
+        logger.info("Refreshing bank data");
+        ProcessBankData.processBankData();
+        return new RefreshBankData200Response("success");
+    }
+
+    @Override
+    public RefreshBankData200Response refreshBankConnectionData(Long connectionId) {
+        logger.info("Refreshing bank connection data");
+        FetchBankData.fetchBankData(connectionId);
+        return new RefreshBankData200Response("success");
     }
 
     @Override

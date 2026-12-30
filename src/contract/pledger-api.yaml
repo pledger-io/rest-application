@@ -108,8 +108,11 @@ paths:
 
 # Bank connections
   /v2/api/bank-connections: { $ref: './paths/bank-connections.yaml' }
+  /v2/api/bank-connections/refresh: { $ref: './paths/bank-refresh.yaml' }
   /v2/api/bank-connections/accounts: { $ref: './paths/bank-discovery.yaml' }
+  /v2/api/bank-connections/setup/{remoteBankType}: { $ref: './paths/bank-setup.yaml' }
   /v2/api/bank-connections/{connectionId}: { $ref: './paths/bank-connection.yaml' }
+  /v2/api/bank-connections/{connectionId}/refresh: { $ref: './paths/bank-connection-refresh.yaml' }
   /v2/api/bank-connections/{connectionId}/renew: { $ref: './paths/bank-renew.yaml' }
   /v2/api/bank-connections/{connectionId}/rotate: { $ref: './paths/bank-rotate.yaml' }
 
