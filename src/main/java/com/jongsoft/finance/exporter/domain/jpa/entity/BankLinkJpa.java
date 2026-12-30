@@ -45,7 +45,7 @@ public class BankLinkJpa implements WithId {
     private SyncProgress progress;
 
     @Formula(
-            "(select count(*) from bank_staged_entry s where s.link_id = id and s.collection_id is not null)")
+            "(select count(*) from bank_staged_entry s where s.link_id = id and s.collection_id is not null and s.processed_at is null)")
     private long backlog;
 
     protected BankLinkJpa() {}

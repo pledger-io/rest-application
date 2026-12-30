@@ -40,6 +40,13 @@ public class BankLinkStagedJpa implements WithId {
         this.collectedAt = Instant.now();
     }
 
+    @PrePersist
+    void preCreate() {
+        if (collectedAt == null) {
+            collectedAt = Instant.now();
+        }
+    }
+
     @Override
     public Long getId() {
         return id;

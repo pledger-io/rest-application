@@ -71,7 +71,7 @@ class BankConnectionHandler {
 
     @EventListener
     void handleBankDataStaged(BankDataStaged event) {
-        logger.info("[{}] - Bank data staged", event.bankLinkId());
+        logger.debug("[{}] - Bank data staged", event.bankLinkId());
 
         BankLinkJpa bankLinkJpa = entityManager
                 .from(BankLinkJpa.class)
@@ -87,7 +87,7 @@ class BankConnectionHandler {
 
     @EventListener
     void handleBankDataUnstaged(UnstageBankData event) {
-        logger.info("[{}] - Unstaging bank data", event.bankStageId());
+        logger.debug("[{}] - Unstaging bank data", event.bankStageId());
 
         entityManager
                 .update(BankLinkStagedJpa.class)

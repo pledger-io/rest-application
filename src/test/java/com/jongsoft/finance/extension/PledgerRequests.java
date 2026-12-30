@@ -39,6 +39,33 @@ public class PledgerRequests {
                 .basePath("/v2/api/bank-connections");
     }
 
+    public ValidatableResponse createBankConnection(String sourceId, long accountId, LocalDate startDate, boolean generateAccounts) {
+        return given(requestSpecification)
+            .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+            .contentType(ContentType.JSON)
+            .basePath("/v2/api/bank-connections")
+            .body(Map.of(
+                "links",
+                List.of(Map.of(
+                    "sourceId", sourceId,
+                    "accountId", accountId,
+                    "startDate", startDate.toString(),
+                    "generateAccounts", generateAccounts))))
+            .post()
+            .then()
+            .log().ifValidationFails();
+    }
+
+    public ValidatableResponse removeBankConnection(long bankConnectionId) {
+        return given(requestSpecification)
+            .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+            .contentType(ContentType.JSON)
+            .basePath("/v2/api/bank-connections")
+            .delete("/{id}", bankConnectionId)
+            .then()
+            .log().ifValidationFails();
+    }
+
     public ValidatableResponse createBankAccount(Map<String, String> bankAccount) {
         return given(requestSpecification)
                 .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
@@ -773,6 +800,17 @@ public class PledgerRequests {
                 .ifValidationFails();
     }
 
+    public ValidatableResponse fetchBatchJobs() {
+        return given(requestSpecification)
+                .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
+                .queryParam("offset", 0)
+                .queryParam("numberOfResults", 10)
+                .when()
+                .get("/v2/api/batch-importer")
+                .then()
+                .log().ifError();
+    }
+
     public ValidatableResponse fetchBatchJob(String batchSlug) {
         return given(requestSpecification)
                 .header("Authorization", "Bearer " + bearerTokenProvider.apply(authenticatedUser))
@@ -782,8 +820,7 @@ public class PledgerRequests {
                 .when()
                 .get("/v2/api/batch-importer/" + batchSlug)
                 .then()
-                .log()
-                .ifValidationFails();
+                .log().ifError();
     }
 
     public ValidatableResponse fetchAccountReview(String jobSlug) {

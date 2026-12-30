@@ -1,7 +1,6 @@
 package com.jongsoft.finance.exporter.domain.service.remotebank;
 
 import com.jongsoft.finance.core.adapter.api.StorageService;
-import com.jongsoft.finance.core.domain.ResultPage;
 import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.domain.commands.UnstageBankData;
 import com.jongsoft.finance.exporter.domain.model.*;
@@ -53,11 +52,14 @@ class RemoteBankImportProvider implements ImporterProvider<ImportPreferences> {
                 .getOrThrow(() -> new IllegalStateException("Configuration not found on disk"));
 
         int processedRows = 0;
-        ResultPage<Pair<Long, byte[]>> stagedTransactions;
+        long totalRows = Long.MAX_VALUE;
         stagedEntriesToBeCleared.set(new ArrayList<>());
-        do {
-            stagedTransactions = bankConnectionProvider.findStagedTransactions(
+        while (processedRows < totalRows) {
+            var stagedTransactions = bankConnectionProvider.findStagedTransactions(
                     config.bankLinkId(), processedRows, PAGE_SIZE);
+            if (processedRows == 0) {
+                totalRows = stagedTransactions.total();
+            }
             logger.debug(
                     "Processing page of {} staged transactions for {}.",
                     stagedTransactions.content().size(),
@@ -73,7 +75,7 @@ class RemoteBankImportProvider implements ImporterProvider<ImportPreferences> {
                 stagedEntriesToBeCleared.get().add(stagedTransaction.getFirst());
             }
             processedRows += stagedTransactions.content().size();
-        } while (stagedTransactions.hasNext());
+        }
     }
 
     @Override

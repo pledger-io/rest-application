@@ -8,6 +8,7 @@ import com.jongsoft.finance.core.domain.model.UserAccount;
 import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.adapter.api.ImportConfigurationProvider;
 import com.jongsoft.finance.exporter.adapter.api.ImportProvider;
+import com.jongsoft.finance.exporter.domain.commands.ProcessBankData;
 import com.jongsoft.finance.exporter.domain.model.BankConnection;
 import com.jongsoft.finance.exporter.domain.model.BatchImport;
 import com.jongsoft.finance.exporter.domain.model.BatchImportConfig;
@@ -15,6 +16,7 @@ import com.jongsoft.finance.exporter.types.BankConnectionState;
 import com.jongsoft.lang.Control;
 import com.jongsoft.lang.control.Try;
 
+import io.micronaut.runtime.event.annotation.EventListener;
 import io.micronaut.scheduling.annotation.Scheduled;
 import io.micronaut.serde.ObjectMapper;
 
@@ -50,6 +52,11 @@ class RemoteBankImportSchedule {
         this.bankConnectionProvider = bankConnectionProvider;
         this.importConfigurationProvider = importConfigurationProvider;
         this.importProvider = importProvider;
+    }
+
+    @EventListener
+    void handleProcessBankData(ProcessBankData event) {
+        process();
     }
 
     @Scheduled(cron = "${application.schedules.importer.import-runs.cron}", scheduler = "importer")
