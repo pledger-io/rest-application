@@ -4,10 +4,12 @@ import com.jongsoft.finance.ApplicationEvent;
 
 import java.util.UUID;
 
-public record BankDataStaged(UUID collectionId, long bankLinkId, byte[] payload)
+public record BankDataStaged(
+        UUID collectionId, long bankLinkId, String remoteTransactionId, byte[] payload)
         implements ApplicationEvent {
 
-    public static void bankDataStaged(UUID collectionId, long bankLinkId, byte[] payload) {
-        new BankDataStaged(collectionId, bankLinkId, payload).publish();
+    public static void bankDataStaged(
+            UUID collectionId, long bankLinkId, String remoteTransactionId, byte[] payload) {
+        new BankDataStaged(collectionId, bankLinkId, remoteTransactionId, payload).publish();
     }
 }

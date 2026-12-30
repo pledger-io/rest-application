@@ -431,7 +431,7 @@ class RemoteBankTest extends RestTestSetup {
                 null,
                 List.of(),
                 UUID.randomUUID().toString());
-            BankDataStaged.bankDataStaged(collection, link, objectMapper.writeValueAsBytes(row));
+            BankDataStaged.bankDataStaged(collection, link, row.externalId(), objectMapper.writeValueAsBytes(row));
         }
     }
 }
