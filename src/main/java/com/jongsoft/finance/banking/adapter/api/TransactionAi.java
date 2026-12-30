@@ -5,4 +5,6 @@ import com.jongsoft.lang.control.Optional;
 
 public interface TransactionAi {
     Optional<TransactionResult> extractTransaction(String text);
+
+    String humanizeTransactionDescription(String description);
 }

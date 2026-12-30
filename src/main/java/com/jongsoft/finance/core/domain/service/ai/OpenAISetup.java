@@ -40,7 +40,7 @@ public class OpenAISetup {
     @Bean
     EmbeddingModel embeddingModel() {
         return OpenAiEmbeddingModel.builder()
-                .modelName(configuration.getOpenAI().getModel())
+                .modelName("text-embedding-3-small")
                 .apiKey(configuration.getOpenAI().getKey())
                 .build();
     }

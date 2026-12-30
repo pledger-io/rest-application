@@ -7,6 +7,7 @@ import io.micronaut.serde.annotation.Serdeable;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Serdeable
 public record TransactionDTO(
@@ -40,6 +41,10 @@ public record TransactionDTO(
     public String previewDescription() {
         if (description == null) return null;
         return description.replaceAll("(?i)\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]){11,30}\\b", "••••");
+    }
+
+    public String opposingName() {
+        return Optional.ofNullable(opposingName).orElse(opposingIBAN);
     }
 
     @Override

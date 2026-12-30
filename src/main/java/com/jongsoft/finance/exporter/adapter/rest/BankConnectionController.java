@@ -4,6 +4,8 @@ import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.core.domain.AuthenticationFacade;
 import com.jongsoft.finance.exporter.adapter.api.BankConnectionProvider;
 import com.jongsoft.finance.exporter.adapter.api.RemoteBankAccess;
+import com.jongsoft.finance.exporter.domain.commands.FetchBankData;
+import com.jongsoft.finance.exporter.domain.commands.ProcessBankData;
 import com.jongsoft.finance.exporter.domain.model.BankConnection;
 import com.jongsoft.finance.exporter.domain.model.BankConnectionGrant;
 import com.jongsoft.finance.exporter.types.BankConnectionState;
@@ -14,6 +16,7 @@ import io.micronaut.context.BeanProvider;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.multipart.CompletedFileUpload;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,18 +57,33 @@ class BankConnectionController implements BankConnectionApi {
     }
 
     @Override
-    public HttpResponse<SetupBankConnection201Response> setupBankConnection(String remoteBankType, CompletedFileUpload upload) {
+    public HttpResponse<RefreshBankData200Response> setupBankConnection(
+            String remoteBankType, CompletedFileUpload upload) {
         logger.info("Setting up bank connection for remote bank type {}", remoteBankType);
 
         try {
             requireRemoteBankAccess()
-                .setup(authenticationFacade.authenticated(), upload.getBytes());
+                    .setup(authenticationFacade.authenticated(), upload.getBytes());
 
-            return HttpResponse.created(new SetupBankConnection201Response("success"));
+            return HttpResponse.created(new RefreshBankData200Response("success"));
         } catch (IOException e) {
             logger.error("Failed to setup bank connection", e);
             return HttpResponse.serverError();
         }
+    }
+
+    @Override
+    public RefreshBankData200Response refreshBankData() {
+        logger.info("Refreshing bank data");
+        ProcessBankData.processBankData();
+        return new RefreshBankData200Response("success");
+    }
+
+    @Override
+    public RefreshBankData200Response refreshBankConnectionData(Long connectionId) {
+        logger.info("Refreshing bank connection data");
+        FetchBankData.fetchBankData(connectionId);
+        return new RefreshBankData200Response("success");
     }
 
     @Override

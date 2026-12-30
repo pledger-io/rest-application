@@ -70,6 +70,20 @@ class BankConnectionHandler {
     }
 
     @EventListener
+    void handleBankLinkUpdated(BankLinkUpdate bankLinkUpdate) {
+        logger.info(
+                "[{}] - Bank link updated {}.",
+                bankLinkUpdate.id(),
+                bankLinkUpdate.lastCollected());
+        entityManager
+                .update(BankLinkJpa.class)
+                .set("progress.lastCollected", bankLinkUpdate.lastCollected())
+                .set("progress.checkedAt", Instant.now())
+                .fieldEq("id", bankLinkUpdate.id())
+                .execute();
+    }
+
+    @EventListener
     void handleBankDataStaged(BankDataStaged event) {
         logger.debug("[{}] - Bank data staged", event.bankLinkId());
 

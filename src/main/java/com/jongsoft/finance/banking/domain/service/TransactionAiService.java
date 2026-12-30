@@ -2,6 +2,7 @@ package com.jongsoft.finance.banking.domain.service;
 
 import com.jongsoft.finance.banking.adapter.api.TransactionAi;
 import com.jongsoft.finance.banking.domain.model.TransactionResult;
+import com.jongsoft.finance.banking.domain.service.ai.DescriptionHumanizer;
 import com.jongsoft.finance.banking.domain.service.ai.TransactionExtractorAgent;
 import com.jongsoft.lang.Control;
 import com.jongsoft.lang.control.Optional;
@@ -16,9 +17,13 @@ import java.util.UUID;
 @Singleton
 class TransactionAiService implements TransactionAi {
     private final TransactionExtractorAgent transactionExtractorAgent;
+    private final DescriptionHumanizer descriptionHumanizer;
 
-    TransactionAiService(TransactionExtractorAgent transactionExtractorAgent) {
+    TransactionAiService(
+            TransactionExtractorAgent transactionExtractorAgent,
+            DescriptionHumanizer descriptionHumanizer) {
         this.transactionExtractorAgent = transactionExtractorAgent;
+        this.descriptionHumanizer = descriptionHumanizer;
     }
 
     @Override
@@ -41,5 +46,13 @@ class TransactionAiService implements TransactionAi {
                         .getOrSupply(() -> null),
                 extracted.description(),
                 extracted.amount()));
+    }
+
+    @Override
+    @Timed(
+            value = "learning.language-model",
+            extraTags = {"action", "humanize-transaction"})
+    public String humanizeTransactionDescription(String description) {
+        return descriptionHumanizer.humanize(description);
     }
 }

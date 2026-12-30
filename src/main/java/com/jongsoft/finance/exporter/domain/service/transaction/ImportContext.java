@@ -189,7 +189,9 @@ class ImportContext {
     }
 
     void addMapping(String accountName, Long accountId) {
-        accountMapping.put(accountName, accountId);
+        if (accountName != null) {
+            accountMapping.put(accountName, accountId);
+        }
     }
 
     public boolean hasMissingAccounts() {
