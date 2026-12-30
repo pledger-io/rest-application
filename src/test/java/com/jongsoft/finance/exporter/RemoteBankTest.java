@@ -53,6 +53,50 @@ class RemoteBankTest extends RestTestSetup {
     }
 
     @Test
+    @DisplayName("A CSV and a bank snapshot share one owner-scoped decision")
+    void crossSourceReview(PledgerContext context, PledgerRequests requests) throws IOException {
+        var owner = "bank-shared@account.local";
+        var other = "bank-other@account.local";
+        context.withUser(other);
+        context.withUser(owner)
+            .withBankAccount("Checking", "EUR", "default")
+            .withDebtor("Employer", "EUR");
+        requests.authenticate(owner);
+        long target = requests.searchBankAccounts(0, 1, List.of("default"), "Checking")
+            .extract().jsonPath().getLong("content[0].id");
+        long merchant = requests.searchBankAccounts(0, 1, List.of("debtor"), "Employer")
+            .extract().jsonPath().getLong("content[0].id");
+        var source = UUID.randomUUID().toString();
+        when(remoteBankAccess.discover(owner)).thenReturn(createBankConnectionGrant(owner, source));
+        var connection = requests.createBankConnection(source, target, LocalDate.now(), false)
+            .statusCode(201).extract().jsonPath();
+        long id = connection.getLong("id");
+        String config = requests.createAttachment("/exporter/configuration/valid-config.json")
+            .statusCode(201).extract().jsonPath().getString("fileCode");
+        requests.createBatchConfig("shared", "CSVImportProvider", config).statusCode(201);
+        String csv = ImporterTest.waitingImport(requests, target);
+        stage(owner, connection.getLong("links[0].id"), "Janssen PA", "NL69INGB0123454789", 1);
+        ProcessBankData.processBankData();
+        ProcessBankData.processBankData();
+        await().atMost(30, TimeUnit.SECONDS).untilAsserted(() ->
+            requests.fetchAccountReview(null).statusCode(200)
+                .body("pendingDecisions", equalTo(1))
+                .body("decisions[0].tasks", hasSize(2))
+                .body("affectedTransactions", equalTo(2)));
+
+        requests.authenticate(other);
+        requests.bankConnections().get("/{id}", id).then().statusCode(404);
+        requests.bankConnections().delete("/{id}", id).then().statusCode(404);
+        requests.fetchAccountReview(null).statusCode(200).body("decisions", empty());
+
+        requests.authenticate(owner);
+        requests.resolveAccountReview(csv, "Janssen PA", merchant).statusCode(204);
+        await().atMost(30, TimeUnit.SECONDS).untilAsserted(() ->
+            requests.fetchBatchJobs().statusCode(200)
+                .body("content.findAll { it.finished != null }", hasSize(2)));
+    }
+
+    @Test
     @DisplayName("Remote banks should be discovered")
     void remoteBanksDiscovered(PledgerContext context, PledgerRequests requests) {
         var owner = "bank-enabled@account.local";
@@ -109,6 +153,12 @@ class RemoteBankTest extends RestTestSetup {
             .body("links[0].applyRules", equalTo(true))
             .body("links[0].generateAccounts", equalTo(false))
             .extract().jsonPath().getInt("id");
+
+        var expired = Instant.now().minus(1, ChronoUnit.DAYS);
+        when(remoteBankAccess.renew(owner, credentialRef))
+            .thenReturn(new BankConnectionGrant(owner, credentialRef, expired, List.of(source)));
+        requests.bankConnections().post("/{id}/renew", connectionId)
+            .then().statusCode(200).body("status", equalTo("EXPIRED"));
 
         when(remoteBankAccess.renew(owner, credentialRef))
             .thenReturn(new BankConnectionGrant(owner, credentialRef, renewedUntil, List.of(source)));
@@ -222,6 +272,15 @@ class RemoteBankTest extends RestTestSetup {
                 .body("pendingDecisions", equalTo(1))
                 .body("affectedTransactions", equalTo(1)));
 
+        for (int count : List.of(15, 4, 7)) {
+            stage(owner, remoteLinkId, "Unknown", count);
+            ProcessBankData.processBankData();
+        }
+        requests.fetchBatchJobs().statusCode(200).body("content", hasSize(2));
+        requests.fetchBatchJob(pendingJobSlug).body("affectedTransactions", equalTo(1));
+        requests.bankConnections().get().then().statusCode(200)
+            .body("links.flatten().backlog", containsInAnyOrder(26, 0));
+
         requests.resolveAccountReview(pendingJobSlug, "Unknown", employerAccountId)
             .statusCode(204);
 
@@ -229,6 +288,12 @@ class RemoteBankTest extends RestTestSetup {
             .untilAsserted(() -> requests.fetchBatchJob(pendingJobSlug)
                 .statusCode(200)
                 .body("status", equalTo("COMPLETED")));
+
+        ProcessBankData.processBankData();
+        await().atMost(30, TimeUnit.SECONDS).untilAsserted(() ->
+            requests.searchTransactionsForAccounts(0, 100, today.minusDays(1), today.plusDays(1), List.of(firstAccountId))
+                .statusCode(200).body("content", hasSize(27)));
+        requests.fetchBatchJobs().statusCode(200).body("content", hasSize(3));
     }
 
     @Test
@@ -343,6 +408,10 @@ class RemoteBankTest extends RestTestSetup {
     }
 
     private void stage(String owner, long link, String name, int count) throws IOException {
+        stage(owner, link, name, null, count);
+    }
+
+    private void stage(String owner, long link, String name, String iban, int count) throws IOException {
         LocalDate today = LocalDate.now();
         InternalAuthenticationEvent.authenticate(owner);
         var collection = UUID.randomUUID();
@@ -356,7 +425,7 @@ class RemoteBankTest extends RestTestSetup {
                 today,
                 today,
                 today,
-                null,
+                iban,
                 name,
                 null,
                 null,

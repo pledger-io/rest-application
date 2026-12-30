@@ -290,11 +290,11 @@ class ImporterTest extends RestTestSetup {
             .body("affectedTransactions", equalTo(0)).body("decisions", empty());
     }
 
-    private String waitingImport(PledgerRequests requests, long target) {
+    static String waitingImport(PledgerRequests requests, long target) {
         return waitingImport(requests, target, "single-deposit.csv");
     }
 
-    private String waitingImport(PledgerRequests requests, long target, String input) {
+    private static String waitingImport(PledgerRequests requests, long target, String input) {
         String file = requests.createAttachment("/exporter/csv-files/" + input)
             .statusCode(201).extract().jsonPath().getString("fileCode");
         String slug = requests.createBatchJob("shared", file)

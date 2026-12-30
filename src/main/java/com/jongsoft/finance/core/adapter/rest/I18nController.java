@@ -33,7 +33,12 @@ class I18nController implements I18nApi {
     }
 
     private Map<String, String> loadBundle(String bundle, String locale) {
-        var resourceBundle = ResourceBundle.getBundle(bundle, Locale.forLanguageTag(locale));
+        var resourceBundle = ResourceBundle.getBundle(
+                bundle,
+                Locale.forLanguageTag(locale),
+                ResourceBundle.Control.getNoFallbackControl(
+                        ResourceBundle.Control.FORMAT_PROPERTIES));
+
         return resourceBundle.keySet().stream()
                 .collect(Collectors.toMap(Function.identity(), resourceBundle::getString));
     }
