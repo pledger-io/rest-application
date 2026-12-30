@@ -1,0 +1,33 @@
+post:
+  operationId: setupBankConnection
+  tags: [ bank-connection ]
+  summary: Setup a new bank connection
+  parameters:
+    - name: remoteBankType
+      in: path
+      required: true
+      schema:
+        type: string
+  requestBody:
+    required: true
+    content:
+      'multipart/form-data':
+        schema:
+          type: object
+          properties:
+            upload:
+              type: string
+              format: binary
+  responses:
+    "201":
+      description: Bank connection setup initiated
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ status ]
+            properties:
+              status:
+                type: string
+    "400": { $ref: '#/components/responses/400' }
+    "401": { $ref: '#/components/responses/401' }

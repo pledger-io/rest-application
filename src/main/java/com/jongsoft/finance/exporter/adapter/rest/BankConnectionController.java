@@ -13,7 +13,11 @@ import com.jongsoft.finance.rest.model.*;
 import io.micronaut.context.BeanProvider;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.multipart.CompletedFileUpload;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +25,7 @@ import java.util.List;
 @Controller
 class BankConnectionController implements BankConnectionApi {
 
+    private final Logger logger;
     private final AuthenticationFacade authenticationFacade;
     private final BeanProvider<RemoteBankAccess> remoteBankAccess;
     private final BankConnectionProvider bankConnectionProvider;
@@ -32,10 +37,12 @@ class BankConnectionController implements BankConnectionApi {
         this.authenticationFacade = authenticationFacade;
         this.remoteBankAccess = remoteBankAccess;
         this.bankConnectionProvider = bankConnectionProvider;
+        logger = LoggerFactory.getLogger(BankConnectionController.class);
     }
 
     @Override
     public List<BankAccountChoice> discoverBankAccounts() {
+        logger.info("Discovering bank accounts");
         BankConnectionGrant grant = requireRemoteBankAccess()
                 .discover(authenticationFacade.authenticated())
                 .forOwner(authenticationFacade.authenticated());
@@ -44,6 +51,21 @@ class BankConnectionController implements BankConnectionApi {
                 .map(source -> new BankAccountChoice(
                         source.id(), source.maskedNumber(), source.currency()))
                 .toList();
+    }
+
+    @Override
+    public HttpResponse<SetupBankConnection201Response> setupBankConnection(String remoteBankType, CompletedFileUpload upload) {
+        logger.info("Setting up bank connection for remote bank type {}", remoteBankType);
+
+        try {
+            requireRemoteBankAccess()
+                .setup(authenticationFacade.authenticated(), upload.getBytes());
+
+            return HttpResponse.created(new SetupBankConnection201Response("success"));
+        } catch (IOException e) {
+            logger.error("Failed to setup bank connection", e);
+            return HttpResponse.serverError();
+        }
     }
 
     @Override

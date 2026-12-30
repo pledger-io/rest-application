@@ -10,4 +10,10 @@ public interface RemoteBankAccess {
     BankConnectionGrant renew(String owner, UUID credentialRef);
 
     BankConnectionGrant rotate(String owner, UUID credentialRef);
+
+    void setup(String owner, byte[] configuration);
+
+    default boolean supports(String remoteBankType) {
+        return this.getClass().getSimpleName().equals(remoteBankType);
+    }
 }
