@@ -71,7 +71,7 @@ class BankConnectionProviderJpa implements BankConnectionProvider {
                 .fieldEq("link.id", linkedBankAccountId)
                 .fieldEq("link.user", entityManager.currentUser())
                 .fieldNull("processedAt")
-                .orderBy("collectedAt", true)
+                .orderBy("id", true)
                 .limit(limit)
                 .skip(skip)
                 .paged()

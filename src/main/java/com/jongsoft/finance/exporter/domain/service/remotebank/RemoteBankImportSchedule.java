@@ -108,11 +108,13 @@ class RemoteBankImportSchedule {
                             () -> objectMapper.readValue(bytes, RemoteBankConfiguration.class)))
                     .filter(Try::isSuccess)
                     .map(Try::get)
-                    .getOrThrow(() -> StatusException.internalError(
-                            "Could not load the remote bank configuration."));
+                    .getOrSupply(() -> null);
 
-            if (importConfig != null
-                    && importConfig.bankConnectionId() == bankConnectionId
+            if (importConfig == null) {
+                return null;
+            }
+
+            if (importConfig.bankConnectionId() == bankConnectionId
                     && importConfig.bankLinkId() == remoteLinkId) {
                 return config;
             }
