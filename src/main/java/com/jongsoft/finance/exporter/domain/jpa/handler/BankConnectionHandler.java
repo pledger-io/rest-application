@@ -14,6 +14,7 @@ import io.micronaut.runtime.event.annotation.EventListener;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 import jakarta.validation.ConstraintViolationException;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -96,7 +97,10 @@ class BankConnectionHandler {
 
         try {
             BankLinkStagedJpa entity = BankLinkStagedJpa.create(
-                bankLinkJpa, event.collectionId(), event.remoteTransactionId(), event.payload());
+                    bankLinkJpa,
+                    event.collectionId(),
+                    event.remoteTransactionId(),
+                    event.payload());
             entityManager.persist(entity);
             entityManager.getEntityManager().flush();
         } catch (ConstraintViolationException ex) {

@@ -4,7 +4,7 @@ import com.jongsoft.finance.banking.domain.model.Account;
 import com.jongsoft.finance.banking.domain.model.SavingGoal;
 import com.jongsoft.finance.rest.model.*;
 
-import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 
 interface AccountMapper {
@@ -54,7 +54,9 @@ interface AccountMapper {
             response.setInstallments(savingGoal.computeAllocation());
         }
         response.setMonthsLeft(Math.max(
-                ChronoUnit.MONTHS.between(LocalDate.now(), savingGoal.getTargetDate()), 0));
+                ChronoUnit.MONTHS.between(
+                        YearMonth.now(), YearMonth.from(savingGoal.getTargetDate())),
+                0));
 
         return response;
     }
