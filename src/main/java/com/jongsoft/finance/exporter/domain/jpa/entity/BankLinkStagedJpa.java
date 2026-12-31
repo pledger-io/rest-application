@@ -24,6 +24,8 @@ public class BankLinkStagedJpa implements WithId {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     private UUID collectionId;
 
+    private String remoteTransactionId;
+
     private Instant collectedAt;
 
     private Instant processedAt;
@@ -33,9 +35,11 @@ public class BankLinkStagedJpa implements WithId {
 
     protected BankLinkStagedJpa() {}
 
-    private BankLinkStagedJpa(BankLinkJpa link, UUID collectionId, byte[] payload) {
+    private BankLinkStagedJpa(
+            BankLinkJpa link, UUID collectionId, String remoteTransactionId, byte[] payload) {
         this.link = link;
         this.collectionId = collectionId;
+        this.remoteTransactionId = remoteTransactionId;
         this.payload = payload;
         this.collectedAt = Instant.now();
     }
@@ -56,7 +60,8 @@ public class BankLinkStagedJpa implements WithId {
         return payload;
     }
 
-    public static BankLinkStagedJpa create(BankLinkJpa link, UUID revision, byte[] payload) {
-        return new BankLinkStagedJpa(link, revision, payload);
+    public static BankLinkStagedJpa create(
+            BankLinkJpa link, UUID revision, String remoteTransactionId, byte[] payload) {
+        return new BankLinkStagedJpa(link, revision, remoteTransactionId, payload);
     }
 }

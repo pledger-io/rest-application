@@ -13,6 +13,7 @@ import io.micronaut.runtime.event.annotation.EventListener;
 
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
+import jakarta.validation.ConstraintViolationException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,9 +95,17 @@ class BankConnectionHandler {
                 .singleResult()
                 .getOrThrow(() -> StatusException.notFound("No bank link found for staged data."));
 
-        BankLinkStagedJpa entity =
-                BankLinkStagedJpa.create(bankLinkJpa, event.collectionId(), event.payload());
-        entityManager.persist(entity);
+        try {
+            BankLinkStagedJpa entity = BankLinkStagedJpa.create(
+                    bankLinkJpa,
+                    event.collectionId(),
+                    event.remoteTransactionId(),
+                    event.payload());
+            entityManager.persist(entity);
+            entityManager.getEntityManager().flush();
+        } catch (ConstraintViolationException ex) {
+            logger.debug("Bank data already staged for bank link {}", event.bankLinkId());
+        }
     }
 
     @EventListener

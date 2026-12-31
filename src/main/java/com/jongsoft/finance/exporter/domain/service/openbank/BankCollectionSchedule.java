@@ -90,7 +90,10 @@ class BankCollectionSchedule {
 
         for (TransactionDTO transaction : fetchedTransactions) {
             boolean success = Control.Try(() -> BankDataStaged.bankDataStaged(
-                            collectionId, link.id(), objectMapper.writeValueAsBytes(transaction)))
+                            collectionId,
+                            link.id(),
+                            transaction.externalId(),
+                            objectMapper.writeValueAsBytes(transaction)))
                     .isSuccess();
 
             if (!success) {
