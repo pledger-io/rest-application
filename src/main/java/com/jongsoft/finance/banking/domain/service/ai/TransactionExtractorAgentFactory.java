@@ -1,5 +1,6 @@
 package com.jongsoft.finance.banking.domain.service.ai;
 
+import com.jongsoft.finance.StatusException;
 import com.jongsoft.finance.banking.domain.service.tools.AccountTool;
 
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
@@ -11,12 +12,12 @@ import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Requires;
 
 @Factory
-@Requires(env = "ai")
 class TransactionExtractorAgentFactory {
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(TransactionExtractorAgentFactory.class);
 
     @Bean
+    @Requires(env = "ai")
     TransactionExtractorAgent createTransactionExtractorAgent(
             ChatModel model, AccountTool accountTool, ChatMemoryProvider chatMemoryProvider) {
         log.info("Setting up tag chat agent.");
@@ -25,5 +26,13 @@ class TransactionExtractorAgentFactory {
                 .chatMemoryProvider(chatMemoryProvider)
                 .tools(accountTool)
                 .build();
+    }
+
+    @Bean
+    @Requires(notEnv = "ai")
+    TransactionExtractorAgent noOpExtractor() {
+        return (chat, date, input) -> {
+            throw StatusException.unavailable("Extractor not available, when AI options disabled.");
+        };
     }
 }

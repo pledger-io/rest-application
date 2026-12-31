@@ -42,6 +42,9 @@ properties:
     type: string
     format: date
     description: The date the job was finished
+  fileCode:
+    type: string
+    description: The unique identifier of the file
   config:
     $ref: '#/components/schemas/batch-configuration-response'
   balance:

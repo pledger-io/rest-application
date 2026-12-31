@@ -203,6 +203,8 @@ class BatchImporterController implements BatchImporterApi, BatchTaskEngineApi {
                     LocalDate.ofInstant(batchImport.getFinished().toInstant(), ZoneId.of("UTC")));
         }
 
+        response.setFileCode(batchImport.getFileCode());
+
         return response;
     }
 
