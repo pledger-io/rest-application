@@ -28,14 +28,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 @Singleton
 @Requires(property = "openbanking.enabled")
 class OpenBankingAdapter implements RemoteBankAccess {
-    private static final int DEFAULT_LOOKBACK_WINDOW = 90;
     private static final int DEFAULT_FETCH_WINDOWS = 30;
 
     private final Logger logger = org.slf4j.LoggerFactory.getLogger(OpenBankingAdapter.class);
@@ -102,7 +100,7 @@ class OpenBankingAdapter implements RemoteBankAccess {
 
         LocalDate startDate = Control.Option(bankLink.progress())
                 .map(BankConnection.Progress::lastCollected)
-                .getOrSupply(() -> LocalDate.now().minusDays(DEFAULT_LOOKBACK_WINDOW));
+                .getOrSupply(bankLink::startDate);
         if (startDate.isAfter(LocalDate.now())) {
             logger.info(
                     "Skipping remote bank sync for {}, already up to date",
@@ -121,7 +119,6 @@ class OpenBankingAdapter implements RemoteBankAccess {
 
         return client.getTransactions(bankLink.source().id(), query).items().stream()
                 .map(this::convert)
-                .filter(Objects::nonNull)
                 .toList();
     }
 
