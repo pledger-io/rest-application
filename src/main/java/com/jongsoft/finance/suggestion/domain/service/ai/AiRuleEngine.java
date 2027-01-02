@@ -163,7 +163,6 @@ class AiRuleEngine implements SuggestionEngine {
 
         log.debug("No embedding found for the input, falling back to LLM.");
         var suggestion = classificationAgent.classifyTransaction(
-                UUID.randomUUID(),
                 transactionInput.description(),
                 transactionInput.fromAccount(),
                 transactionInput.toAccount(),

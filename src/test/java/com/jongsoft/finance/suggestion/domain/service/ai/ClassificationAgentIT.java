@@ -35,6 +35,7 @@ class ClassificationAgentIT extends AiBase {
     private BudgetProvider budgetProvider;
 
     @Inject
+    @SuggestionEngine.AI
     private SuggestionEngine suggestionEngine;
 
     private List<String> categories = new ArrayList<>();
@@ -57,7 +58,8 @@ class ClassificationAgentIT extends AiBase {
 
     private void runTestCases(String language) throws IOException, CsvValidationException {
         try (var testCases = getClass()
-                        .getResourceAsStream("/" + language + "/sample-transactions.csv");
+                        .getResourceAsStream(
+                                "/suggestion/" + language + "/sample-transactions.csv");
                 var csvReader = new CSVReaderBuilder(new InputStreamReader(testCases)).build()) {
             csvReader.skip(1);
 
@@ -107,9 +109,11 @@ class ClassificationAgentIT extends AiBase {
     }
 
     private void prepareTestData(String language) throws IOException {
+        UserAccount.create("suggestion-test-" + language, "test");
+        InternalAuthenticationEvent.authenticate("suggestion-test-" + language);
         var loader = new Properties();
-        try (var configResource =
-                getClass().getResourceAsStream("/" + language + "/test-config.properties")) {
+        try (var configResource = getClass()
+                .getResourceAsStream("/suggestion/" + language + "/test-config.properties")) {
             loader.load(configResource);
         }
 
@@ -121,7 +125,7 @@ class ClassificationAgentIT extends AiBase {
         this.tags = Arrays.asList(splitTags);
         Stream.of(splitTags).forEach(Tag::create);
 
-        Budget.create(LocalDate.now().minusMonths(6), 5000);
+        Budget.create(LocalDate.now().minusMonths(6), 5000).activate();
         var splitExpenses = loader.getProperty("budgets", "").split(",");
         this.budgets = Arrays.asList(splitExpenses);
         var budget = budgetProvider.lookup(Year.now().getValue(), 1).get();
