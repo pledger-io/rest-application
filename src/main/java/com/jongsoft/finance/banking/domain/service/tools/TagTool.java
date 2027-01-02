@@ -2,8 +2,10 @@ package com.jongsoft.finance.banking.domain.service.tools;
 
 import com.jongsoft.finance.banking.adapter.api.TagProvider;
 import com.jongsoft.finance.banking.domain.model.Tag;
+import com.jongsoft.finance.core.domain.commands.InternalAuthenticationEvent;
 
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agentic.scope.AgenticScope;
 
 import io.micronaut.context.annotation.Requires;
 
@@ -25,15 +27,13 @@ public class TagTool {
         this.tagProvider = tagProvider;
     }
 
-    @Tool("""
-This tool returns the full list of known tags that can be used when classifying financial transactions.
-
-Use this tool to retrieve or confirm the set of valid tags.
-Do not use any tag that is not included in the output of this tool.
-
-Tags provide additional context for classification but are independent of categories and subcategories.""")
-    public List<String> listKnownTags() {
+    @Tool(name = "listKnownTags", value = "Obtain a list of the allowed tags")
+    public List<String> listKnownTags(AgenticScope agenticScope) {
         logger.trace("Ai tool fetching available tags.");
+        if (agenticScope.hasState("user")) {
+            InternalAuthenticationEvent.authenticate(
+                    agenticScope.readState("user").toString());
+        }
         return tagProvider.lookup().map(Tag::name).toJava();
     }
 }

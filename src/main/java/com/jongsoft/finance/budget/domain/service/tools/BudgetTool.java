@@ -2,8 +2,11 @@ package com.jongsoft.finance.budget.domain.service.tools;
 
 import com.jongsoft.finance.budget.adapter.api.BudgetProvider;
 import com.jongsoft.finance.budget.domain.model.Budget;
+import com.jongsoft.finance.core.domain.commands.InternalAuthenticationEvent;
 
 import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agentic.scope.AgenticScope;
+import dev.langchain4j.exception.ToolErrorVisibleToLlmException;
 
 import io.micronaut.context.annotation.Requires;
 
@@ -27,22 +30,28 @@ public class BudgetTool {
         this.budgetProvider = budgetProvider;
     }
 
-    @Tool("""
-This tool returns the full list of known categories that can be used when classifying financial transactions.
-
-Use this tool to retrieve or confirm the set of valid categories.
-Do not use any category that is not included in the output of this tool.
-
-To view subcategories or tags, use the appropriate tools designed for those purposes.""")
-    public List<String> listKnownCategories() {
-        logger.trace("Ai tool fetching available budgets.");
+    @Tool(name = "availableBudgets", value = "Obtain a list of allowed budgets")
+    public List<String> listBudgets(AgenticScope agenticScope) {
+        logger.debug("Ai tool fetching available budgets.");
         int year = LocalDate.now().getYear();
         int month = LocalDate.now().getMonthValue();
 
-        return budgetProvider
+        if (agenticScope.hasState("allowedBudgets")) {
+            throw new ToolErrorVisibleToLlmException("You already have a list of allowed budgets.");
+        }
+
+        if (agenticScope.hasState("user")) {
+            InternalAuthenticationEvent.authenticate(
+                    agenticScope.readState("user").toString());
+        }
+
+        List<String> availableBudgets = budgetProvider
                 .lookup(year, month)
                 .map(b -> b.getExpenses().stream().map(Budget.Expense::getName))
                 .getOrSupply(Stream::of)
                 .toList();
+
+        agenticScope.writeState("allowedBudgets", availableBudgets);
+        return availableBudgets;
     }
 }

@@ -42,6 +42,7 @@ class OllamaModelSetup {
                 .modelName(configuration.getOllama().getModel())
                 .baseUrl(configuration.getOllama().getUri())
                 .temperature(configuration.getTemperature())
+                .think(false)
                 .timeout(Duration.ofSeconds(30))
                 .maxRetries(2)
                 .build();
